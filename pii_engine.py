@@ -1,95 +1,107 @@
+﻿"""표 안의 개인정보를 탐지하고 가립니다. 파일 입출력은 실행 모듈에서 담당합니다."""
 
 import re
 
-INPUT_FILE = "fake_members.xlsx"
-OUTPUT_FILE = "masked_members.xlsx"
-REPORT_FILE = "detect_report.xlsx"
+import pandas as pd
 
-# ── 1. 찾을 패턴(정규식) 모음 ─────────────────────────────
-# (?<!\d), (?!\d) : 앞뒤에 숫자가 더 붙어 있으면 무시 (긴 숫자 일부를 잘못 잡지 않도록)
+
+# 앞뒤에 숫자가 붙은 긴 번호의 일부를 개인정보로 잘못 잡지 않도록 합니다.
+# 하이픈이 있는 형식과 숫자만 있는 형식을 모두 지원합니다.
 PATTERNS = {
-    "주민등록번호": re.compile(r"(?<!\d)(\d{6})-([1-8])\d{6}(?!\d)"),
-    "전화번호": re.compile(r"(?<!\d)(0\d{1,2})-(\d{3,4})-(\d{4})(?!\d)"),
+    "주민등록번호": re.compile(r"(?<!\d)(\d{6})-?([1-8])\d{6}(?!\d)"),
+    "전화번호": re.compile(r"(?<!\d)(01[016789]|02|0[3-6]\d|070|080)-?(\d{3,4})-?(\d{4})(?!\d)"),
     "이메일": re.compile(r"([A-Za-z0-9._%+-]+)@([A-Za-z0-9.-]+\.[A-Za-z]{2,})"),
-    "카드번호": re.compile(r"(?<!\d)(\d{4})-(\d{4})-(\d{4})-(\d{4})(?!\d)"),
+    "카드번호": re.compile(r"(?<!\d)(\d{4})-?(\d{4})-?(\d{4})-?(\d{4})(?!\d)"),
+}
+
+# 이름과 주소는 자유 문장에서 정확히 찾기 어려워 열 이름으로 구분합니다.
+NAME_COLUMNS = frozenset({"이름", "주문자명", "수령인", "수령인명"})
+ADDRESS_COLUMNS = frozenset({"주소", "배송주소", "배송지주소", "상세주소"})
+# 두 파일의 연결 키는 그대로 둡니다. 원본 데이터를 다시 찾는 용도입니다.
+IDENTIFIER_COLUMNS = frozenset({"회원ID", "주문ID"})
+REPORT_COLUMNS = ["컬럼", "개인정보 종류", "탐지 건수"]
+
+
+def mask_rrn(match: re.Match) -> str:
+    """860327-2940265 → 860327-2******"""
+    return f"{match.group(1)}-{match.group(2)}******"
+
+
+def mask_phone(match: re.Match) -> str:
+    """지역·통신망 번호를 남기고 나머지를 가립니다."""
+    return f"{match.group(1)}-{'*' * len(match.group(2))}-{'*' * len(match.group(3))}"
+
+
+def mask_email(match: re.Match) -> str:
+    """계정 앞 두 글자와 도메인을 남기되, 짧은 계정도 일부는 가립니다."""
+    account, domain = match.group(1), match.group(2)
+    visible = min(2, len(account) - 1)
+    return f"{account[:visible]}{'*' * (len(account) - visible)}@{domain}"
+
+
+def mask_card(match: re.Match) -> str:
+    """1234-5678-9012-3456 → 1234-****-****-3456"""
+    return f"{match.group(1)}-****-****-{match.group(4)}"
+
+
+MASKERS = {
+    "주민등록번호": mask_rrn,
+    "전화번호": mask_phone,
+    "이메일": mask_email,
+    "카드번호": mask_card,
 }
 
 
-# ── 2. 종류별 가리는 방법 ──────────────────────────────────
-def mask_rrn(m):    # 860327-2940265 → 860327-2******
+def mask_name(value: str) -> str:
+    """홍길동 → 홍*동, 김철 → 김*, 한 글자 이름 → *. 빈칸은 유지합니다."""
+    if not value.strip():
+        return value
+    if len(value) == 1:
+        return "*"
+    if len(value) == 2:
+        return value[0] + "*"
+    return value[0] + "*" * (len(value) - 2) + value[-1]
+
+
+def mask_address(value: str) -> str:
+    """주소는 형식이 다양하므로 값 전체를 가립니다."""
+    if not value.strip():
+        return value
+    return "*" * len(value)
+
+
+def mask_personal_data(source: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """원본을 변경하지 않고 마스킹 표와 열별 탐지 건수를 반환합니다.
+
+    탐지 건수는 값의 개수가 아니라 해당 종류가 있는 셀 수입니다.
+    한 메모에 전화번호가 두 개 있어도 전화번호 탐지는 한 건입니다.
+    이름·주소는 지정된 열에서만 처리하며, 다른 개인정보는 연결 키를 제외한
+    모든 열에서 찾습니다. 형식의 일치 여부를 확인할 뿐 실제 유효성은 검사하지 않습니다.
     """
-    주민등록번호는 앞부분 6글자와 뒷부분 첫 글자만 남기고, 나머지는 별(*)로 바꿉니다.
-    
-    Args:
-        m : 주민등록번호를 찾은 정규식 매치 객체
-    
-    Returns:
-        str: 마스킹된 주민등록번호
-
-    """
-    return f"{m.group(1)}-{m.group(2)}******"
-
-
-def mask_phone(m):  # 010-1234-5678 → 010-****-****
-    """
-    전화번호는 앞부분 3글자만 남기고, 나머지는 별(*)로 바꿉니다.
-    
-    Args:
-        m : 전화번호를 찾은 정규식 매치 객체
-
-    Returns:
-        str: 마스킹된 전화번호
-
-    """
-    return f"{m.group(1)}-{'*' * len(m.group(2))}-{'*' * len(m.group(3))}"
-
-
-def mask_email(m):  # hong123@example.com → ho*****@example.com
-    """
-    이메일은 앞부분 2글자만 남기고, 나머지는 별(*)로 바꿉니다.
-
-    단, 앞부분이 2글자보다 짧으면 1글자만 남기고 나머지는 별(*)로 바꿉니다.
-
-    Args:
-        m : 이메일 주소를 찾은 정규식 매치 객체
-    
-    Returns:
-        str: 마스킹된 이메일 주소
-
-    """
-    user = m.group(1)
-    return f"{user[:2]}{'*' * max(len(user) - 2, 1)}@{m.group(2)}" #앞에서 2글자 자르고,나머지는 별(최소 1개) + @도메인
-
-def mask_card(m): # 1234-1234-1234-1234 > 1234-****-****-1234
-    """
-    카드번호는 앞부분 4글자와 뒷부분 4글자만 남기고, 나머지는 별(*)로 바꿉니다.
-    
-    Args:
-        m : 카드번호를 찾은 정규식 매치 객체
-
-    Returns:
-        str: 마스킹된 카드번호
-
-    """
-    return f"{m.group(1)}-****-****-{m.group(4)}"
-
-
-MASKERS = {"주민등록번호": mask_rrn, "전화번호": mask_phone, "이메일": mask_email, "카드번호": mask_card}
-
-
-def mask_name(name):  # 홍길동 → 홍*동, 김철 → 김*
-    """
-    이름은 첫 글자와 마지막 글자만 남기고, 나머지는 별(*)로 바꿉니다.
-    
-    Args:
-        name (str): 이름 문자열
-    
-    Returns:
-        str: 마스킹된 이름
-
-    """
-    name = str(name)
-    if len(name) <= 2:
-        return name[0] + "*"
-    return name[0] + "*" * (len(name) - 2) + name[-1]
-
+    masked = source.copy(deep=True)
+    report = []
+    for column in source.columns:
+        if column in IDENTIFIER_COLUMNS:
+            continue
+        text = source[column].fillna("").astype(str)
+        populated = text.str.strip().ne("")
+        if column in NAME_COLUMNS or column in ADDRESS_COLUMNS:
+            kind = "이름" if column in NAME_COLUMNS else "주소"
+            masker = mask_name if kind == "이름" else mask_address
+            count = int(populated.sum())
+            if count:
+                masked[column] = masked[column].astype(object)
+                masked.loc[populated, column] = text.loc[populated].map(masker)
+                report.append({"컬럼": column, "개인정보 종류": kind, "탐지 건수": count})
+            continue
+        for kind, pattern in PATTERNS.items():
+            found = text.map(lambda value: bool(pattern.search(value)))
+            count = int(found.sum())
+            if not count:
+                continue
+            masked[column] = masked[column].astype(object)
+            # 다른 종류를 먼저 가린 결과 위에 이어서 적용합니다.
+            current = masked.loc[found, column].astype(str)
+            masked.loc[found, column] = current.str.replace(pattern, MASKERS[kind], regex=True)
+            report.append({"컬럼": column, "개인정보 종류": kind, "탐지 건수": count})
+    return masked, pd.DataFrame(report, columns=REPORT_COLUMNS)

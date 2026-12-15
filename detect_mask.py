@@ -1,53 +1,98 @@
-"""
-1단계: 엑셀 속 개인정보 탐지·마스킹기
-- fake_members.xlsx의 모든 칸을 훑어 주민등록번호, 전화번호, 이메일, 카드번호를 찾습니다.
-- 찾은 값은 가린(마스킹) 형태로 바꿔 새 파일로 저장합니다.
-- 어느 컬럼에서 무엇이 몇 건 나왔는지 리포트를 만듭니다.
+﻿"""회원·주문 엑셀을 읽어 마스킹 파일과 탐지 보고서를 저장합니다.
 
-결과: masked_members.xlsx (마스킹된 명단), detect_report.xlsx (탐지 리포트)
-실행: python detect_mask.py
+실행: python detect_mask.py --input test_data/fake_members.xlsx test_data/fake_orders.xlsx
+각 파일의 첫 번째 시트를 처리합니다. 원본 개인정보는 콘솔에 출력하지 않습니다.
 """
+
+import argparse
+from pathlib import Path
 
 import pandas as pd
 
-from pii_engine import INPUT_FILE, OUTPUT_FILE, REPORT_FILE, PATTERNS, MASKERS, mask_name
-
-# 이름은 패턴으로 찾기 어려워서, 컬럼 이름으로 지정해서 가립니다.
-NAME_COLUMNS = ["이름"]
+from pii_engine import mask_personal_data
 
 
-# ── 3. 실행 ───────────────────────────────────────────────
-df = pd.read_excel(INPUT_FILE, dtype=str)   # 모든 칸을 글자로 읽기
-masked = df.copy()
-report = []   # (컬럼, 종류, 건수)를 모아 둘 목록
+DEFAULT_INPUTS = [Path("fake_members.xlsx"), Path("fake_orders.xlsx")]
+DEFAULT_OUTPUT = Path("masked_data")
+SUMMARY_COLUMNS = ["원본 파일", "결과 파일", "행 수", "탐지 항목 수", "종류별 탐지 건수 합계"]
 
-for col in df.columns:
-    for kind, pattern in PATTERNS.items():
-        # 이 컬럼에서 이 종류가 몇 칸에서 나왔는지 세기
-        found = df[col].fillna("").apply(lambda v: bool(pattern.search(v)))
-        count = int(found.sum())
-        if count > 0:
-            report.append({"컬럼": col, "개인정보 종류": kind, "탐지 건수": count})
-            # 해당 칸들의 값만 가린 값으로 바꾸기
-            masked[col] = masked[col].fillna("").str.replace(
-                pattern, MASKERS[kind], regex=True
-            )
 
-for col in NAME_COLUMNS:
-    if col in masked.columns:
-        report.append({"컬럼": col, "개인정보 종류": "이름", "탐지 건수": int(df[col].notna().sum())})
-        masked[col] = masked[col].dropna().apply(mask_name)
+def masked_filename(input_path: Path) -> str:
+    """fake_members.xlsx → masked_members.xlsx, 그 외에는 masked_를 붙입니다."""
+    stem = input_path.stem
+    if stem.startswith("fake_"):
+        stem = stem[len("fake_"):]
+    return f"masked_{stem}.xlsx"
 
-masked.to_excel(OUTPUT_FILE, index=False)
-report_df = pd.DataFrame(report)
-report_df.to_excel(REPORT_FILE, index=False)
 
-# ── 4. 화면에 결과 보여주기 ───────────────────────────────
-print("=== 탐지 리포트 ===")
-print(report_df.to_string(index=False))
-print(f"\n마스킹 전/후 비교 (앞 3명):")
-cols = ["이름", "주민등록번호", "전화번호", "이메일", "메모"]
-for i in range(3):
-    print(f"  전: {df.loc[i, cols].tolist()}")
-    print(f"  후: {masked.loc[i, cols].tolist()}\n")
-print(f"저장 완료 → {OUTPUT_FILE}, {REPORT_FILE}")
+def validate_paths(input_paths: list[Path], output_dir: Path) -> None:
+    """파일을 쓰기 전에 원본 덮어쓰기와 결과 이름 충돌을 확인합니다."""
+    sources = [path.resolve() for path in input_paths]
+    outputs = [output_dir / masked_filename(path) for path in input_paths]
+    outputs.append(output_dir / "detect_report.xlsx")
+    destinations = [path.resolve() for path in outputs]
+    if len(set(sources)) != len(sources):
+        raise ValueError("같은 입력 파일을 두 번 지정할 수 없습니다.")
+    if len(set(destinations)) != len(destinations):
+        raise ValueError("결과 파일 이름이 겹칩니다. 입력 파일 이름을 다르게 지정해 주세요.")
+    if set(sources) & set(destinations):
+        raise ValueError("원본 보존을 위해 결과 폴더를 다른 위치로 지정해 주세요.")
+    for path in input_paths:
+        if not path.is_file():
+            raise FileNotFoundError(f"입력 파일을 찾을 수 없습니다: {path}")
+        if path.suffix.lower() != ".xlsx":
+            raise ValueError(f"xlsx 파일만 지원합니다: {path}")
+
+
+def run_masking(input_paths: list[str | Path], output_dir: str | Path = DEFAULT_OUTPUT) -> pd.DataFrame:
+    """파일별 결과와 통합 보고서를 저장하고 파일별 요약을 반환합니다."""
+    paths = [Path(path) for path in input_paths]
+    if not paths:
+        raise ValueError("입력 파일을 하나 이상 지정해 주세요.")
+    output_dir = Path(output_dir)
+    validate_paths(paths, output_dir)
+
+    # 모든 입력을 먼저 읽어 입력 오류로 일부 파일만 저장되는 일을 줄입니다.
+    results = []
+    reports = []
+    summaries = []
+    for path in paths:
+        source = pd.read_excel(path, dtype=str, keep_default_na=False)
+        masked, report = mask_personal_data(source)
+        destination = output_dir / masked_filename(path)
+        results.append((masked, destination))
+        report.insert(0, "원본 파일", str(path))
+        reports.append(report)
+        summaries.append({
+            "원본 파일": str(path),
+            "결과 파일": str(destination),
+            "행 수": len(source),
+            "탐지 항목 수": len(report),
+            "종류별 탐지 건수 합계": int(report["탐지 건수"].sum()),
+        })
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    for masked, destination in results:
+        masked.to_excel(destination, sheet_name="마스킹 결과", index=False)
+    summary = pd.DataFrame(summaries, columns=SUMMARY_COLUMNS)
+    with pd.ExcelWriter(output_dir / "detect_report.xlsx", engine="openpyxl") as writer:
+        summary.to_excel(writer, sheet_name="파일별 요약", index=False)
+        pd.concat(reports, ignore_index=True).to_excel(writer, sheet_name="열별 탐지 결과", index=False)
+    return summary
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--input", type=Path, nargs="+", default=DEFAULT_INPUTS, help="검사할 엑셀 경로 (여러 개 가능)")
+    parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT, help="결과 폴더 (기본: masked_data)")
+    args = parser.parse_args()
+    try:
+        summary = run_masking(args.input, args.output)
+    except (ValueError, OSError) as error:
+        parser.error(str(error))
+    print(summary.to_string(index=False))
+    print(f"탐지 보고서: {args.output / 'detect_report.xlsx'}")
+
+
+if __name__ == "__main__":
+    main()

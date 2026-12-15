@@ -1,0 +1,167 @@
+{
+  "version": "0.3-operations-draft",
+  "updated": "2026-12-16",
+  "description": "회의용 운영 설정 초안. period는 검토·안내 대상 추출 시작 시점이고 deadline_period는 기존 규칙의 기준 기간이다. 원본 rules.json의 기간을 법적 검증 없이 새로 변경한 것이 아니다.",
+  "schedule": {
+    "mode": "daily",
+    "note": "매일 신규 대상과 미완료 건 점검. 실제 예약 실행은 별도 구성하며 즉시 처리는 이벤트 연동 또는 더 짧은 주기가 필요하다."
+  },
+  "calculation": {
+    "review_start": "base_column 날짜에 period를 달력 기준으로 더한 후 offset_days를 더한다. C01은 최초 동의일에 주기별 기간 배수를 더한 날짜에 offset_days를 적용한다.",
+    "deadline": "base_column 날짜에 deadline_period를 더한 후 deadline_offset_days를 더한다. C01은 주기별로 계산한다.",
+    "selection": "검사 기준일이 추출 시작일 이상인 대상 중 미완료 건을 선택한다. 미래 기준 날짜·잘못된 날짜·이력 부족은 별도 확인한다.",
+    "operational_policy": "30일 전·7일 전·7일째 점검 및 매일 실행은 업계 공통 기준이 아니라 제안한 내부 운영 기준이다.",
+    "compatibility": "현재 date_engine.py는 offset_days, deadline_period, deadline_offset_days, repeat, follow_up 및 schedule을 처리하지 않는다. 기존 실행에 바로 대입하면 사전 추출과 기한 관리가 완전히 적용되지 않는다. 원본 기본 파일과 코드는 변경하지 않았다."
+  },
+  "rules": [
+    {
+      "id": "R01",
+      "target": "탈퇴 회원 정보",
+      "base_column": "탈퇴일",
+      "period": {
+        "value": 0,
+        "unit": "days"
+      },
+      "action": "탈퇴 정보의 보관 예외 확인·파기 검토",
+      "law": "개인정보 보호법 제21조 제1항, 표준 개인정보 보호지침 제10조 제1항",
+      "note": "탈퇴일부터 바로 검토한다. 5일을 기다리지 않는다. deadline_period의 5일은 기존 근거에 따른 별도 처리기한 관리 값이며 보관 예외와 실제 처리 여부를 확인해야 한다.",
+      "offset_days": 0,
+      "deadline_period": {
+        "value": 5,
+        "unit": "days"
+      },
+      "deadline_offset_days": 0,
+      "repeat": false
+    },
+    {
+      "id": "R02",
+      "target": "계약 또는 청약철회 등에 관한 기록",
+      "base_column": "주문일",
+      "period": {
+        "value": 5,
+        "unit": "years"
+      },
+      "action": "보존기간 만료 예정 검토 및 기간 충족 후 파기 검토",
+      "law": "전자상거래법 제6조, 동법 시행령 제6조 제1항",
+      "note": "5년 도달 30일 전부터 사전 검토한다. 실제 파기는 보존기간 충족 및 별도 보관 사유 확인 후 판단한다. 기산점은 계약·청약철회 기록의 실제 의미에 맞게 확인한다.",
+      "offset_days": -30,
+      "deadline_period": {
+        "value": 5,
+        "unit": "years"
+      },
+      "deadline_offset_days": 0,
+      "repeat": false
+    },
+    {
+      "id": "R03",
+      "target": "대금결제 및 재화 등의 공급에 관한 기록",
+      "base_column": "결제일",
+      "period": {
+        "value": 5,
+        "unit": "years"
+      },
+      "action": "보존기간 만료 예정 검토 및 기간 충족 후 파기 검토",
+      "law": "전자상거래법 제6조, 동법 시행령 제6조 제1항",
+      "note": "5년 도달 30일 전부터 사전 검토한다. 보존기간 충족 전 삭제하지 않는다. 공급 기록에도 결제일을 동일한 기산점으로 적용할 수 있는지는 별도 확인한다.",
+      "offset_days": -30,
+      "deadline_period": {
+        "value": 5,
+        "unit": "years"
+      },
+      "deadline_offset_days": 0,
+      "repeat": false
+    },
+    {
+      "id": "R04",
+      "target": "소비자 불만 또는 분쟁처리에 관한 기록",
+      "base_column": "처리일",
+      "period": {
+        "value": 3,
+        "unit": "years"
+      },
+      "action": "보존기간 만료 예정·분쟁 진행 여부 검토",
+      "law": "전자상거래법 제6조, 동법 시행령 제6조 제1항",
+      "note": "3년 도달 30일 전부터 검토한다. 진행 중인 분쟁과 별도 보관 사유를 확인하고 보존기간 충족 전 삭제하지 않는다.",
+      "offset_days": -30,
+      "deadline_period": {
+        "value": 3,
+        "unit": "years"
+      },
+      "deadline_offset_days": 0,
+      "repeat": false
+    },
+    {
+      "id": "R05",
+      "target": "표시·광고에 관한 기록",
+      "base_column": "광고일",
+      "period": {
+        "value": 6,
+        "unit": "months"
+      },
+      "action": "광고 기록 보존기간 만료 예정 검토",
+      "law": "전자상거래법 제6조, 동법 시행령 제6조 제1항",
+      "note": "6개월 도달 7일 전부터 사전 검토한다. 보존기간 충족 전 삭제하지 않는다. 광고일의 업무상 의미와 기록 범위를 확인한다.",
+      "offset_days": -7,
+      "deadline_period": {
+        "value": 6,
+        "unit": "months"
+      },
+      "deadline_offset_days": 0,
+      "repeat": false
+    },
+    {
+      "id": "C01",
+      "target": "광고성 정보 수신동의 여부 확인",
+      "base_column": "수신동의일",
+      "period": {
+        "value": 2,
+        "unit": "years"
+      },
+      "action": "수신동의 여부 확인 안내 대상 추출",
+      "law": "정보통신망법 제50조 제8항, 동법 시행령 제62조의3",
+      "note": "최초 동의일 기준 각 2년 주기 기념일 30일 전부터 안내 대상을 추출한다. 기념일 7일 전에는 실패·미완료 건을 재점검한다. 기한은 기념일 전날이며 현재 동의 상태와 주기별 안내 이력을 확인한다. 최초 동의일 기준으로 주기를 계산하고 발송일로 기준을 바꾸지 않는다.",
+      "offset_days": -30,
+      "deadline_period": {
+        "value": 2,
+        "unit": "years"
+      },
+      "deadline_offset_days": -1,
+      "repeat": true,
+      "follow_up": {
+        "period": {
+          "value": 2,
+          "unit": "years"
+        },
+        "offset_days": -7,
+        "repeat": true
+      }
+    },
+    {
+      "id": "C02",
+      "target": "수신동의 등 처리 결과 통지",
+      "base_column": "의사표시일",
+      "period": {
+        "value": 0,
+        "unit": "days"
+      },
+      "action": "동의·거부·철회 처리 결과 통지 대상 추출",
+      "law": "정보통신망법 제50조 제7항, 동법 시행령 제62조의2",
+      "note": "동의·거부·철회 이벤트 발생일부터 검토·통지 대상으로 추출한다. 처리 직후 통지를 목표로 하며 14일째까지 기다리지 않는다. 7일째 미완료 건을 강조한다. 이벤트별 통지 증빙을 확인하고 광고 전송 중단과 처리 결과 통지 기한을 구분한다.",
+      "offset_days": 0,
+      "deadline_period": {
+        "value": 14,
+        "unit": "days"
+      },
+      "deadline_offset_days": 0,
+      "repeat": false,
+      "follow_up": {
+        "period": {
+          "value": 7,
+          "unit": "days"
+        },
+        "offset_days": 0,
+        "repeat": false
+      }
+    }
+  ]
+}
