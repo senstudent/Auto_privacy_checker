@@ -70,13 +70,20 @@ python detect_mask.py --input test_data/fake_members.xlsx --output masked_data
 
 ```powershell
 python date_check.py --date 2026-12-16
-python date_check.py --input masked_data/masked_members.xlsx masked_data/masked_orders.xlsx --rules rules_application.json --date 2026-12-16 --output review_data/date_report.xlsx
+python date_check.py --input masked_data/masked_members.xlsx masked_data/masked_orders.xlsx masked_data/masked_disputes.xlsx masked_data/masked_ads.xlsx --rules rules_application.json --date 2026-12-16 --output review_data/date_report.xlsx
 ```
 
-옵션 없이 실행하면 `masked_data`의 회원·주문 파일을 읽어
+옵션 없이 실행하면 `masked_data`의 회원·주문·분쟁·광고 네 파일을 읽어
 `review_data/date_report.xlsx`를 만듭니다. `--input`에는 파일을 하나 이상 지정할 수 있고,
 각 엑셀의 첫 번째 시트만 읽습니다. 검사 기준일을 생략하면 오늘 날짜를 사용합니다.
 원본 파일과 규칙 파일은 변경하지 않으며 같은 결과 경로로 재실행하면 결과를 덮어씁니다.
+
+분쟁 파일의 `처리일`은 R04, 광고 파일의 `광고일`은 R05에 적용합니다.
+분쟁의 `처리완료`는 고객센터 업무 완료 상태이므로 개인정보 검토 완료로 간주해 제외하지 않습니다.
+처리일이 없는 처리중 분쟁과 광고일이 없는 게시중 광고는 해당 날짜 검토에서 건너뛰고,
+`규칙 적용 현황`에 빈 날짜 수를 표시합니다.
+검토 결과에는 원본 행 위치를 기준으로 분쟁 유형·내용·처리결과·처리상태와 광고명·유형·내용·
+게시기간을 함께 기록합니다. 회원ID·주문ID·기록ID는 입력 값을 그대로 유지합니다.
 
 | 계산 항목 | 설정 적용 방식 |
 | --- | --- |
@@ -209,7 +216,7 @@ python folder_scanner.py --input "검사할폴더" --output "검사결과" --rec
 ```powershell
 python make_fake_db.py --date 2026-12-16 --seed 42 --output test_data/fake_members.xlsx
 python detect_mask.py --input test_data/fake_members.xlsx test_data/fake_orders.xlsx --output masked_data
-python date_check.py --input masked_data/masked_members.xlsx masked_data/masked_orders.xlsx --date 2026-12-16 --output review_data/date_report.xlsx
+python date_check.py --date 2026-12-16 --output review_data/date_report.xlsx
 ```
 
 `--output`은 회원 파일 경로입니다. 나머지 세 파일은 기본으로 같은 폴더에 생성하며,

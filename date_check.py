@@ -11,8 +11,18 @@ from date_engine import DATE_ISSUE_STATUSES, DEFAULT_RULES, check_dates, load_ru
 
 # 공통 엔진에는 업무 ID를 넣지 않습니다. 이번 실행 범위만 여기서 정합니다.
 RETENTION_RULE_IDS = frozenset({"R01", "R02", "R03", "R04", "R05"})
-DEFAULT_INPUTS = [Path("masked_data/masked_members.xlsx"), Path("masked_data/masked_orders.xlsx")]
+DEFAULT_INPUTS = [
+    Path("masked_data/masked_members.xlsx"),
+    Path("masked_data/masked_orders.xlsx"),
+    Path("masked_data/masked_disputes.xlsx"),
+    Path("masked_data/masked_ads.xlsx"),
+]
 DEFAULT_OUTPUT = Path("review_data/date_report.xlsx")
+# 날짜 판정은 엔진에 맡기고, 검토할 때 필요한 원본 설명만 실행 모듈에서 붙입니다.
+RECORD_DETAIL_COLUMNS = [
+    "접수일", "불만분쟁유형", "불만분쟁내용", "처리결과", "처리상태",
+    "광고명", "광고유형", "게시시작일", "게시종료일", "광고내용",
+]
 APPLICATION_COLUMNS = [
     "원본 파일", "규칙 ID", "규칙", "필요 날짜 열", "적용 상태", "전체 행 수",
     "빈 날짜 수", "점검 건수", "검토 후보 수", "확인 필요 수",
@@ -31,6 +41,17 @@ def extract_review_targets(report: pd.DataFrame) -> pd.DataFrame:
     ids = report["규칙 ID"]
     retention = ids.isin(RETENTION_RULE_IDS) | ids.isna() | ids.eq("")
     return report.loc[retention & report["상태"].eq("검토 대상")].copy().reset_index(drop=True)
+
+
+def add_record_details(source: pd.DataFrame, report: pd.DataFrame) -> pd.DataFrame:
+    """행 위치로 분쟁·광고 설명을 붙입니다. 같은 회원의 여러 기록도 섞이지 않습니다."""
+    result = report.copy()
+    for column in RECORD_DETAIL_COLUMNS:
+        result[column] = ""
+        if column in source.columns and not result.empty:
+            positions = result["행 위치"].astype(int)
+            result[column] = source.iloc[positions][column].to_numpy()
+    return result
 
 
 def describe_retention_stage(report: pd.DataFrame) -> pd.DataFrame:
@@ -65,6 +86,8 @@ def describe_retention_stage(report: pd.DataFrame) -> pd.DataFrame:
             note = "기존 규칙의 조치와 보관 예외 확인."
         if row["상태"] == "검토 대상":
             result.at[index, "검토 시 확인사항"] = note + " 완료 이력 별도 확인 필요."
+            if row["규칙 ID"] == "R04":
+                result.at[index, "검토 시 확인사항"] += " 분쟁 처리완료는 개인정보 검토 완료를 뜻하지 않음."
     return result
 
 
@@ -141,6 +164,7 @@ def run_date_check(input_path, output_path=DEFAULT_OUTPUT, rules_path=DEFAULT_RU
         applicable = [rule for rule in rules if rule["date_column"] in source.columns]
         report = check_dates(source, applicable, reference)
         applications.extend(rule_application(source, rules, report, str(path)))
+        report = add_record_details(source, report)
         report = describe_retention_stage(report)
         report.insert(0, "원본 파일", str(path))
         reports.append(report)
