@@ -12,18 +12,19 @@ python detect_mask.py    # 탐지·마스킹 + 리포트 생성
 - 정해진 개인정보 컬럼뿐 아니라 자유 입력(메모) 칸에 섞인 개인정보도 탐지
 - 모든 데이터는 Faker로 만든 가짜 데이터입니다
 
-## 회원·주문 파일 마스킹
+## 회원·주문·분쟁·광고 파일 마스킹
 
 `pii_engine.py`는 표를 받아 탐지·마스킹한 결과를 반환하고, `detect_mask.py`는
 엑셀 읽기·저장과 실행 옵션을 담당합니다. 두 파일 모두 import만 하면 실행되지 않습니다.
 
 ```powershell
 python detect_mask.py
-python detect_mask.py --input test_data/fake_members.xlsx test_data/fake_orders.xlsx --output masked_data
+python detect_mask.py --input test_data/fake_members.xlsx test_data/fake_orders.xlsx test_data/fake_disputes.xlsx test_data/fake_ads.xlsx --output masked_data
 python detect_mask.py --input test_data/fake_members.xlsx --output masked_data
 ```
 
-옵션 없이 실행하면 현재 폴더의 `fake_members.xlsx`와 `fake_orders.xlsx`를 처리합니다.
+옵션 없이 실행하면 현재 폴더의 `fake_members.xlsx`, `fake_orders.xlsx`,
+`fake_disputes.xlsx`, `fake_ads.xlsx`를 함께 처리합니다.
 `--input`에 검사할 파일을 하나 이상 지정할 수 있고 `--output`은 결과 폴더입니다.
 각 엑셀의 첫 번째 시트만 읽으며, 기본 출력 폴더는 `masked_data`입니다.
 
@@ -42,12 +43,14 @@ python detect_mask.py --input test_data/fake_members.xlsx --output masked_data
 `배송지주소`, `상세주소` 열에서 처리합니다. 자유 문장 안의 이름·주소는 추출하지 않습니다.
 짧은 이름·이메일도 일부 또는 전체를 가리며 빈칸은 빈칸으로 유지합니다.
 
-회원ID·주문ID는 연결 키로 보존합니다. 날짜·동의 상태·금액 등은 개인정보 패턴이
+회원ID·주문ID·기록ID는 연결 키와 기록 식별자로 보존합니다. 날짜·동의 상태·금액 등은 개인정보 패턴이
 없으면 그대로 유지합니다. 주문 파일에 개인정보가 없어도 정상 처리하며,
 추후 수령인·배송주소·배송메모가 추가되면 같은 엔진으로 처리할 수 있습니다.
 이 처리는 표시용 마스킹이며, 연결 가능한 회원ID가 남아 있으므로 익명화는 아닙니다.
 
-결과 파일은 `masked_members.xlsx`, `masked_orders.xlsx`, `detect_report.xlsx`입니다.
+결과 파일은 `masked_members.xlsx`, `masked_orders.xlsx`, `masked_disputes.xlsx`,
+`masked_ads.xlsx`, `detect_report.xlsx`입니다.
+분쟁내용·처리결과·광고내용도 다른 텍스트 열과 같이 검사합니다.
 일반 파일명은 `masked_원본이름.xlsx`로 저장하며, 보고서에는 `파일별 요약`과
 `열별 탐지 결과` 시트를 제공합니다. 탐지 건수는 개인정보 종류별로 발견된 셀 수입니다.
 한 셀에 전화번호가 두 개 있어도 전화번호 한 건으로 집계하고, 서로 다른 종류가
@@ -175,7 +178,7 @@ python folder_scanner.py --input "검사할폴더" --output "검사결과" --rec
 
 ## 검토 목록용 테스트 데이터
 
-`make_fake_db.py`는 사이트에서 수집할 회원 정보와 주문 내역을 모사합니다.
+`make_fake_db.py`는 사이트에서 수집할 회원·주문·불만분쟁·광고 기록을 모사합니다.
 실제 사이트에 접속하지 않으며 모든 개인정보는 Faker로 만듭니다.
 기본 회원 수는 100명이고, 회원과 주문은 `회원ID`로 연결되는 1:N 관계입니다.
 
@@ -183,6 +186,19 @@ python folder_scanner.py --input "검사할폴더" --output "검사결과" --rec
 | --- | --- | --- |
 | `fake_members.xlsx` | 회원 1명 | 개인정보, 가입일, 탈퇴일, 광고수신동의, 최초 수신동의일 |
 | `fake_orders.xlsx` | 주문 1건 | 주문ID, 회원ID, 주문일, 결제일, 공급완료일, 주문상태, 주문금액 |
+| `fake_disputes.xlsx` | 불만·분쟁 처리 기록 1건 | 기록ID, 회원ID, 주문ID, 접수일, 불만분쟁유형, 불만분쟁내용, 처리결과, 처리상태, 처리일 |
+| `fake_ads.xlsx` | 표시·광고 기록 1건 | 기록ID, 광고명, 광고유형, 게시시작일, 게시종료일, 광고일, 광고내용 |
+
+기본으로 회원 100명, 분쟁 60건, 광고 30건을 만듭니다. 주문 수는 회원별 무작위 생성입니다.
+분쟁은 결제된 주문에서 주문ID와 회원ID를 함께 가져와 같은 회원의 주문으로 연결합니다.
+한 주문에 여러 분쟁이 있을 수 있고, `주문일 ≤ 결제일 ≤ 접수일 ≤ 처리일` 순서를 지킵니다.
+처리중 분쟁의 처리일·처리결과는 빈칸입니다. 고객문의 원문은 생성하지 않으며,
+분쟁내용과 처리결과는 정리된 문장으로 만듭니다. 처리결과 일부에는 해당 회원의 가짜
+연락처·이메일을 넣어 마스킹을 확인할 수 있습니다.
+
+광고는 회원·주문과 독립된 기록입니다. 이번 테스트에서는 `광고일=게시종료일`로
+정의하며, 게시 중인 광고는 게시종료일과 광고일을 비워 둡니다.
+이는 테스트 데이터의 기준이며 실제 수집 자료의 보존기간 기산점을 확정한 것은 아닙니다.
 
 회원 파일에 주문 날짜를 넣거나, 주문 파일에 회원 개인정보를 중복 복사하지 않습니다.
 검토완료일·안내주기·안내상태·안내완료일·통지 이력은 수집 원본 항목이 아니므로
@@ -196,8 +212,10 @@ python detect_mask.py --input test_data/fake_members.xlsx test_data/fake_orders.
 python date_check.py --input masked_data/masked_members.xlsx masked_data/masked_orders.xlsx --date 2026-12-16 --output review_data/date_report.xlsx
 ```
 
-`--output`은 회원 파일 경로입니다. 주문 파일은 기본으로 같은 폴더에 생성하며,
-`--orders-output`으로 따로 지정할 수 있습니다. 재실행하면 해당 파일을 덮어씁니다.
+`--output`은 회원 파일 경로입니다. 나머지 세 파일은 기본으로 같은 폴더에 생성하며,
+`--orders-output`, `--disputes-output`, `--ads-output`으로 따로 지정할 수 있습니다.
+재실행하면 해당 파일을 덮어씁니다. `--disputes-count`, `--ads-count`로 건수를 지정할 수
+있으며 경계와 진행중 사례를 포함하기 위해 각각 최소 7건이어야 합니다.
 `--count`는 회원 수이며 경계 사례를 위해 최소 12명이어야 합니다.
 주문 수는 회원별 무작위 주문 수와 고정 경계 사례에 따라 달라집니다.
 기준일·시드·규칙 파일이 같으면 동일한 데이터가 만들어집니다.
@@ -206,6 +224,8 @@ python date_check.py --input masked_data/masked_members.xlsx masked_data/masked_
 - M0007~M0012: C01 최초 2년 주기 경계. 날짜만 제공하며 실제 안내 여부는 판단하지 않습니다.
 - O000001~O000006: R02 주문일 경계, O000007~O000012: R03 결제일 경계. 모두 M0007의 서로 다른 주문입니다.
 - 주문 없는 회원, 여러 주문이 있는 회원, 미결제 주문을 포함합니다.
+- D000001~D000006: R04 처리일 경계. D000007은 처리중으로 처리일이 없습니다.
+- A000001~A000006: R05 광고일 경계. A000007은 게시 중으로 광고일이 없습니다.
 
 각 경계 묶음은 검토 시작 전날·당일·다음날, 처리 기준 전날·당일·다음날 순서입니다.
 월말 역산이 불가능하면 인접 날짜를 사용합니다. 오래된 주문 경계도 검사할 수 있도록
@@ -213,10 +233,11 @@ python date_check.py --input masked_data/masked_members.xlsx masked_data/masked_
 검사 기준일까지 생성하며 주문일 ≤ 결제일 ≤ 공급완료일 순서를 지킵니다.
 현재는 주문 한 건에 결제 하나를 가정하며 분할 결제는 표현하지 않습니다.
 
-R04의 분쟁처리 기록, R05의 표시·광고 기록, C02의 의사표시 이벤트는 별도 수집 자료가
-필요하므로 생성하지 않습니다. `rules_application.json`의 규칙 자체는 유지합니다.
+R04·R05의 기준 열인 처리일·광고일은 새 파일에 포함됩니다. C02의 의사표시 이벤트는
+생성하지 않습니다. `rules_application.json`의 규칙 자체는 유지합니다.
 `공급완료일`은 결제일과 별개이며, 현재 R03 설정의 기산점은 여전히 결제일입니다.
 
 날짜 점검은 위의 마스킹된 파일 입력 예시를 사용하세요. 데이터 생성기는 검토 실행이나 법적 판단을 수행하지 않습니다.
 
-검증: `python -m unittest test_make_fake_db -v`
+`build_fake_db()`는 회원·주문·분쟁·광고 DataFrame 네 개를 순서대로 반환합니다.
+검증: `python -m unittest test_fake_records -v`

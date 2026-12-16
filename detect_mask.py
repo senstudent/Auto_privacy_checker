@@ -1,4 +1,4 @@
-﻿"""회원·주문 엑셀을 읽어 마스킹 파일과 탐지 보고서를 저장합니다.
+"""회원·주문·분쟁·광고 엑셀을 읽어 마스킹 파일과 탐지 보고서를 저장합니다.
 
 실행: python detect_mask.py --input test_data/fake_members.xlsx test_data/fake_orders.xlsx
 각 파일의 첫 번째 시트를 처리합니다. 원본 개인정보는 콘솔에 출력하지 않습니다.
@@ -12,7 +12,10 @@ import pandas as pd
 from pii_engine import mask_personal_data
 
 
-DEFAULT_INPUTS = [Path("fake_members.xlsx"), Path("fake_orders.xlsx")]
+DEFAULT_INPUTS = [
+    Path("fake_members.xlsx"), Path("fake_orders.xlsx"),
+    Path("fake_disputes.xlsx"), Path("fake_ads.xlsx"),
+]
 DEFAULT_OUTPUT = Path("masked_data")
 SUMMARY_COLUMNS = ["원본 파일", "결과 파일", "행 수", "탐지 항목 수", "종류별 탐지 건수 합계"]
 

@@ -1,7 +1,7 @@
-﻿"""사이트의 회원 정보와 주문 내역을 모사한 테스트용 엑셀을 만듭니다.
+"""회원·주문·불만분쟁·광고 기록을 모사한 테스트용 엑셀을 만듭니다.
 
 실행: python make_fake_db.py --date 2026-12-16 --seed 42
-회원과 주문은 회원ID로 연결하며, 검토·안내 이력은 생성하지 않습니다.
+분쟁의 회원ID·주문ID는 실제 생성된 주문에서 가져옵니다. 광고는 독립 기록입니다.
 """
 
 import argparse
@@ -24,6 +24,26 @@ MEMBER_COLUMNS = [
 ]
 ORDER_COLUMNS = [
     "주문ID", "회원ID", "주문일", "결제일", "공급완료일", "주문상태", "주문금액",
+]
+DISPUTE_COLUMNS = [
+    "기록ID", "회원ID", "주문ID", "접수일", "불만분쟁유형", "불만분쟁내용",
+    "처리결과", "처리상태", "처리일",
+]
+AD_COLUMNS = [
+    "기록ID", "광고명", "광고유형", "게시시작일", "게시종료일", "광고일", "광고내용",
+]
+DISPUTE_CASES = [
+    ("배송 지연", "배송 예정일이 지났으나 상품이 도착하지 않음", "배송 확인 후 고객 안내"),
+    ("상품 파손", "배송된 상품의 포장이 훼손되고 상품 일부가 파손됨", "파손 확인 후 교환 처리"),
+    ("환불 지연", "반품 회수가 완료되었으나 환불 내역이 확인되지 않음", "반품 확인 후 환불 처리"),
+    ("오배송", "주문한 상품과 다른 상품이 배송됨", "상품 회수 후 정상 상품 재배송"),
+    ("결제 오류", "동일 주문의 결제가 중복으로 승인됨", "결제 내역 확인 후 중복 승인 취소"),
+]
+AD_CASES = [
+    ("시즌 할인", "이벤트 배너", "행사 대상 상품 할인 및 행사 기간 안내"),
+    ("신상품 안내", "상품 상세페이지", "신상품의 구성과 주요 특징 안내"),
+    ("배송 혜택", "이벤트 페이지", "행사 기간 내 무료 배송 조건 안내"),
+    ("기획전", "메인 배너", "기획전 대상 상품과 적용 조건 안내"),
 ]
 
 
@@ -162,13 +182,89 @@ def make_orders(reference: date, members: pd.DataFrame,
     return pd.DataFrame(rows, columns=ORDER_COLUMNS)
 
 
+def make_disputes(reference: date, members: pd.DataFrame, orders: pd.DataFrame,
+                  count: int, rng: random.Random, rule: dict) -> pd.DataFrame:
+    """실제 결제 주문에 연결된 분쟁을 만듭니다. 한 주문에 여러 건이 생길 수 있습니다."""
+    member_lookup = members.set_index("회원ID").to_dict("index")
+    paid_orders = orders.loc[orders["결제일"].ne("")].to_dict("records")
+    if not paid_orders:
+        raise ValueError("분쟁 기록을 만들려면 결제된 주문이 필요합니다.")
+    completed_dates = boundary_dates(reference, rule)
+    rows = []
+    for position in range(count):
+        processed = None
+        if position < len(completed_dates):
+            processed = completed_dates[position]
+            received = processed - timedelta(days=rng.randint(1, 7))
+            candidates = []
+            for order in paid_orders:
+                member = member_lookup[order["회원ID"]]
+                end = date.fromisoformat(member["탈퇴일"]) if member["탈퇴일"] else reference
+                if date.fromisoformat(order["결제일"]) <= received and processed <= end:
+                    candidates.append(order)
+            if not candidates:
+                raise ValueError("R04 경계 날짜 이전에 결제된 주문과 처리 가능한 회원이 필요합니다.")
+            order = rng.choice(candidates)
+        else:
+            order = rng.choice(paid_orders)
+            member = member_lookup[order["회원ID"]]
+            end = date.fromisoformat(member["탈퇴일"]) if member["탈퇴일"] else reference
+            received = random_date(date.fromisoformat(order["결제일"]), end, rng)
+            # 일곱 번째 기록은 처리중 사례로 고정합니다. 처리일과 처리결과는 비워 둡니다.
+            if position != 6 and rng.random() >= 0.2:
+                processed = random_date(received, end, rng)
+        member = member_lookup[order["회원ID"]]
+        kind, description, resolution = DISPUTE_CASES[position % len(DISPUTE_CASES)]
+        if processed is None:
+            resolution = ""
+        elif position % 4 == 0:
+            resolution += f". 결과 안내 연락처 {member['전화번호']}"
+        elif position % 4 == 1:
+            resolution += f". 결과 안내 이메일 {member['이메일']}"
+        rows.append({
+            "기록ID": f"D{position + 1:06d}", "회원ID": order["회원ID"], "주문ID": order["주문ID"],
+            "접수일": received.isoformat(), "불만분쟁유형": kind, "불만분쟁내용": description,
+            "처리결과": resolution, "처리상태": "처리완료" if processed else "처리중",
+            "처리일": processed.isoformat() if processed else "",
+        })
+    return pd.DataFrame(rows, columns=DISPUTE_COLUMNS)
+
+
+def make_ads(reference: date, count: int, rng: random.Random, rule: dict) -> pd.DataFrame:
+    """회원과 독립된 광고 이력을 만듭니다. 이 테스트에서는 게시종료일을 광고일로 씁니다."""
+    ended_dates = boundary_dates(reference, rule)
+    rows = []
+    for position in range(count):
+        ended = None
+        if position < len(ended_dates):
+            ended = ended_dates[position]
+        elif position != 6 and rng.random() >= 0.2:
+            oldest = add_period(reference, {"value": 12, "unit": "months"}, -1)
+            ended = random_date(oldest, reference, rng)
+        start = (ended or reference) - timedelta(days=rng.randint(7, 60))
+        title, kind, description = AD_CASES[position % len(AD_CASES)]
+        rows.append({
+            "기록ID": f"A{position + 1:06d}", "광고명": f"{title} {position + 1:03d}",
+            "광고유형": kind, "게시시작일": start.isoformat(),
+            "게시종료일": ended.isoformat() if ended else "",
+            "광고일": ended.isoformat() if ended else "", "광고내용": description,
+        })
+    return pd.DataFrame(rows, columns=AD_COLUMNS)
+
+
 def build_fake_db(reference: date, count: int = NUM_MEMBERS, seed: int = 42,
-                  rules_path: str | Path = DEFAULT_RULES) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """같은 기준일·시드·설정으로 같은 회원 표와 주문 표를 반환합니다."""
+                  rules_path: str | Path = DEFAULT_RULES, *, dispute_count: int = 60,
+                  ad_count: int = 30) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """회원 → 주문 → 분쟁 순서로 연결하고 독립된 광고 기록을 함께 반환합니다."""
     if count < MIN_MEMBERS:
         raise ValueError(f"경계 사례를 포함하려면 --count는 {MIN_MEMBERS} 이상이어야 합니다.")
+    if dispute_count < 7 or ad_count < 7:
+        raise ValueError("경계 사례와 진행중 사례를 포함하려면 분쟁·광고 건수는 각각 7 이상이어야 합니다.")
     rules = {rule["id"]: rule for rule in load_rules(rules_path)}
-    expected_columns = {"R01": "탈퇴일", "R02": "주문일", "R03": "결제일", "C01": "수신동의일"}
+    expected_columns = {
+        "R01": "탈퇴일", "R02": "주문일", "R03": "결제일", "R04": "처리일",
+        "R05": "광고일", "C01": "수신동의일",
+    }
     for rule_id, column in expected_columns.items():
         if rule_id not in rules:
             raise ValueError(f"필요한 규칙이 없습니다: {rule_id}")
@@ -179,7 +275,9 @@ def build_fake_db(reference: date, count: int = NUM_MEMBERS, seed: int = 42,
     rng = random.Random(seed)
     members = make_members(reference, count, fake, rng, rules)
     orders = make_orders(reference, members, rng, rules)
-    return members, orders
+    disputes = make_disputes(reference, members, orders, dispute_count, rng, rules["R04"])
+    ads = make_ads(reference, ad_count, rng, rules["R05"])
+    return members, orders, disputes, ads
 
 
 def main():
@@ -190,22 +288,35 @@ def main():
     parser.add_argument("--rules", type=Path, default=DEFAULT_RULES)
     parser.add_argument("--output", type=Path, default=Path("fake_members.xlsx"), help="회원 엑셀 경로")
     parser.add_argument("--orders-output", type=Path, help="주문 엑셀 경로 (기본: 회원 파일 옆 fake_orders.xlsx)")
+    parser.add_argument("--disputes-output", type=Path, help="분쟁 엑셀 경로 (기본: 회원 파일 옆 fake_disputes.xlsx)")
+    parser.add_argument("--ads-output", type=Path, help="광고 엑셀 경로 (기본: 회원 파일 옆 fake_ads.xlsx)")
+    parser.add_argument("--disputes-count", type=int, default=60, help="분쟁 건수 (최소 7건)")
+    parser.add_argument("--ads-count", type=int, default=30, help="광고 건수 (최소 7건)")
     args = parser.parse_args()
     orders_path = args.orders_output or args.output.with_name("fake_orders.xlsx")
-    if len({args.output.resolve(), orders_path.resolve(), args.rules.resolve()}) != 3:
-        parser.error("회원 파일, 주문 파일, 규칙 파일 경로는 서로 달라야 합니다.")
+    disputes_path = args.disputes_output or args.output.with_name("fake_disputes.xlsx")
+    ads_path = args.ads_output or args.output.with_name("fake_ads.xlsx")
+    output_paths = [args.output, orders_path, disputes_path, ads_path]
+    if len({path.resolve() for path in [*output_paths, args.rules]}) != 5:
+        parser.error("회원·주문·분쟁·광고·규칙 파일 경로는 서로 달라야 합니다.")
+    if any(path.suffix.lower() != ".xlsx" for path in output_paths):
+        parser.error("생성할 파일의 확장자는 .xlsx여야 합니다.")
     try:
-        members, orders = build_fake_db(args.date, args.count, args.seed, args.rules)
+        members, orders, disputes, ads = build_fake_db(
+            args.date, args.count, args.seed, args.rules,
+            dispute_count=args.disputes_count, ad_count=args.ads_count,
+        )
     except ValueError as error:
         parser.error(str(error))
     for frame, path, sheet in (
         (members, args.output, "회원 데이터"),
         (orders, orders_path, "주문 데이터"),
+        (disputes, disputes_path, "분쟁 기록"),
+        (ads, ads_path, "광고 기록"),
     ):
         path.parent.mkdir(parents=True, exist_ok=True)
         frame.to_excel(path, sheet_name=sheet, index=False)
-    print(f"회원 {len(members)}명 → {args.output}")
-    print(f"주문 {len(orders)}건 → {orders_path}")
+        print(f"{sheet} {len(frame)}건 → {path}")
     print(f"검사 기준일: {args.date} / seed: {args.seed}")
 
 
