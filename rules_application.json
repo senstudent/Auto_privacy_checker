@@ -1,5 +1,5 @@
 {
-  "version": "0.3-operations-draft",
+  "version": "0.4-period-calculation-draft",
   "updated": "2026-12-16",
   "description": "회의용 운영 설정 초안. period는 검토·안내 대상 추출 시작 시점이고 deadline_period는 기존 규칙의 기준 기간이다. 원본 rules.json의 기간을 법적 검증 없이 새로 변경한 것이 아니다.",
   "schedule": {
@@ -7,15 +7,17 @@
     "note": "매일 신규 대상과 미완료 건 점검. 실제 예약 실행은 별도 구성하며 즉시 처리는 이벤트 연동 또는 더 짧은 주기가 필요하다."
   },
   "calculation": {
-    "review_start": "base_column 날짜에 period를 달력 기준으로 더한 후 offset_days를 더한다. C01은 최초 동의일에 주기별 기간 배수를 더한 날짜에 offset_days를 적용한다.",
-    "deadline": "base_column 날짜에 deadline_period를 더한 후 deadline_offset_days를 더한다. C01은 주기별로 계산한다.",
+    "review_start": "date_calculation.method에 따라 일반 날짜 또는 초일 산입 정책을 반영한 기간 만료일을 계산한 후 offset_days를 더한다. R02~R05는 기간 만료일 기준 사전 검토이며 C01은 최초 동의일의 주기별 기념일 기준이다.",
+    "deadline": "R02~R05의 처리 기준일은 보존기간의 마지막 날이다. 그 날이 종료한 다음 날부터 기간 충족으로 표시한다. R01·C01·C02는 일반 날짜 덧셈과 deadline_offset_days를 적용한다.",
+    "period_policy": "R02~R05는 민법 제157·159·160조의 날짜 계산을 초일 불산입으로 적용한 검토용 설정이다. 오전 0시 기산 등 초일 산입 사유와 개별 규정은 별도 확인한다. 제161조의 토요일·공휴일 연장은 현재 미적용이며 보고서에 명시한다. 이 설정은 모든 법정 기한의 확정 계산을 의미하지 않는다.",
     "selection": "검사 기준일이 추출 시작일 이상인 대상 중 미완료 건을 선택한다. 미래 기준 날짜·잘못된 날짜·이력 부족은 별도 확인한다.",
     "operational_policy": "30일 전·7일 전·7일째 점검 및 매일 실행은 업계 공통 기준이 아니라 제안한 내부 운영 기준이다.",
-    "compatibility": "현재 date_engine.py는 offset_days, deadline_period, deadline_offset_days, repeat, follow_up 및 schedule을 처리하지 않는다. 기존 실행에 바로 대입하면 사전 추출과 기한 관리가 완전히 적용되지 않는다. 원본 기본 파일과 코드는 변경하지 않았다."
+    "compatibility": "date_engine.py는 offset_days, deadline_period, deadline_offset_days 및 follow_up 날짜를 계산하며, 반복 규칙은 호출부가 주기를 명시해야 한다. date_check.py는 R01~R05의 날짜 조건에 맞는 검토 후보만 추출한다. 완료 이력·보관 예외 판단과 C01/C02의 동의 상태·발송 이력 처리는 별도 업무 모듈에서 수행한다. schedule은 운영 설명이며 자동 예약 실행을 제공하지 않는다."
   },
   "rules": [
     {
       "id": "R01",
+      "date_calculation": {"method": "calendar"},
       "target": "탈퇴 회원 정보",
       "base_column": "탈퇴일",
       "period": {
@@ -35,6 +37,11 @@
     },
     {
       "id": "R02",
+      "date_calculation": {
+        "method": "civil_period",
+        "include_start_day": false,
+        "holiday_adjustment": "none"
+      },
       "target": "계약 또는 청약철회 등에 관한 기록",
       "base_column": "주문일",
       "period": {
@@ -54,6 +61,11 @@
     },
     {
       "id": "R03",
+      "date_calculation": {
+        "method": "civil_period",
+        "include_start_day": false,
+        "holiday_adjustment": "none"
+      },
       "target": "대금결제 및 재화 등의 공급에 관한 기록",
       "base_column": "결제일",
       "period": {
@@ -73,6 +85,11 @@
     },
     {
       "id": "R04",
+      "date_calculation": {
+        "method": "civil_period",
+        "include_start_day": false,
+        "holiday_adjustment": "none"
+      },
       "target": "소비자 불만 또는 분쟁처리에 관한 기록",
       "base_column": "처리일",
       "period": {
@@ -92,6 +109,11 @@
     },
     {
       "id": "R05",
+      "date_calculation": {
+        "method": "civil_period",
+        "include_start_day": false,
+        "holiday_adjustment": "none"
+      },
       "target": "표시·광고에 관한 기록",
       "base_column": "광고일",
       "period": {
@@ -111,6 +133,7 @@
     },
     {
       "id": "C01",
+      "date_calculation": {"method": "calendar"},
       "target": "광고성 정보 수신동의 여부 확인",
       "base_column": "수신동의일",
       "period": {
@@ -138,6 +161,7 @@
     },
     {
       "id": "C02",
+      "date_calculation": {"method": "calendar"},
       "target": "수신동의 등 처리 결과 통지",
       "base_column": "의사표시일",
       "period": {

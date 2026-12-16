@@ -12,7 +12,7 @@ from pathlib import Path
 import pandas as pd
 from faker import Faker
 
-from date_engine import load_rules
+from date_engine import calculate_rule_dates, load_rules
 
 
 DEFAULT_RULES = Path(__file__).with_name("rules_application.json")
@@ -40,9 +40,9 @@ def boundary_dates(reference: date, rule: dict) -> list[date]:
     정확한 경계일을 만들 수 없으면 인접 사례를 사용합니다.
     """
     result = []
-    for period_key, offset_key in (
-        ("period", "offset_days"),
-        ("deadline_period", "deadline_offset_days"),
+    for date_key, period_key, offset_key in (
+        ("검토 시작일", "period", "offset_days"),
+        ("처리 기준일", "deadline_period", "deadline_offset_days"),
     ):
         period = rule[period_key]
         offset = timedelta(days=rule.get(offset_key, 0))
@@ -50,9 +50,9 @@ def boundary_dates(reference: date, rule: dict) -> list[date]:
             target = reference + timedelta(days=delta)
             guess = add_period(target - offset, period, -1)
             base = guess
-            for difference in (0, -1, 1, -2, 2, -3, 3):
+            for difference in (0, -1, 1, -2, 2, -3, 3, -4, 4):
                 candidate = guess + timedelta(days=difference)
-                if add_period(candidate, period) + offset == target:
+                if calculate_rule_dates(candidate, rule)[date_key] == target:
                     base = candidate
                     break
             result.append(base)

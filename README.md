@@ -1,4 +1,4 @@
-# privacy-checker
+﻿# privacy-checker
 
 엑셀 속 개인정보(주민등록번호·전화번호·이메일·카드번호·이름·주소)를 탐지하고 마스킹하는 파이썬 도구입니다.
 개인정보 안전성 확보조치와 가명처리 실무를 연습하기 위해 만들었습니다.
@@ -58,58 +58,93 @@ python detect_mask.py --input test_data/fake_members.xlsx --output masked_data
 여러 입력의 결과 파일명이 겹치면 저장 전에 오류로 알립니다.
 검증 명령: `python -m unittest test_pii_engine -v`
 
-## 날짜 점검
+## 날짜 점검과 보유기간 검토 목록
 
-`date_engine.py`는 규칙 읽기·날짜 변환·기간 계산 및 비교를 제공하는 공통 엔진입니다.
-실행 파일은 `date_check.py`이며 기본으로 `rules.json`을 사용합니다.
-엔진은 ID에 따른 포함·제외 없이 전달받은 규칙을 계산합니다.
-`date_check.py`에서 보유기간 규칙 R01~R05를 선택하고 만료 대상을 추출·저장합니다.
-ID 없는 기존 형식의 보유기간 규칙도 지원합니다. 보유기간 규칙을 추가하면 실행 모듈의
-`RETENTION_RULE_IDS`를 갱신합니다. JSON 속성과 기본 경로는 그대로 유지합니다.
-수신동의 재확인 대상 추출은 다음 주차에 별도 실행 파일로 작성해 공통 날짜 계산을
-재사용할 예정입니다. C01/C02를 엔진에 전달하면 기본 기간 계산만 수행하며,
-반복 주기·사전 안내·통지 이력 판단은 제공하지 않습니다.
-`id`, `target`, `base_column`, `period`(`value`, `unit`), `action` 형식을 사용합니다.
-`period.unit`은 `days`, `months`, `years`를 지원합니다. 월·년은 달력 기준이며,
-해당 날짜가 없으면 월말로 맞춥니다(예: 2024-02-29 + 1년 = 2025-02-28).
-만료일 당일부터 검토 대상으로 표시합니다. `law`, `note`는 보고서에 그대로 옮기는
-설명이며 엔진이 법적 타당성이나 보관 예외를 판단하지는 않습니다.
-기존 `name`, `date_column`, `after_days`, `action` 형식의 규칙도 지원합니다.
-원본 데이터는 변경하지 않으며 삭제도 수행하지 않습니다.
+`date_engine.py`는 규칙 검증·달력 날짜 계산·날짜 조건 점검을 맡고,
+`date_check.py`는 R01~R05 선택·마스킹 파일 읽기·검토 후보 추출·엑셀 저장을 맡습니다.
+기본 규칙 파일은 `rules_application.json`입니다. `rules.json`과 기존 after_days 형식도
+지원하지만, 해당 파일에 없는 운영 설정은 추가로 추측하지 않습니다.
 
-```sh
-python date_check.py
-python date_check.py --date 2026-11-25 --output date_report.xlsx
+```powershell
+python date_check.py --date 2026-12-16
+python date_check.py --input masked_data/masked_members.xlsx masked_data/masked_orders.xlsx --rules rules_application.json --date 2026-12-16 --output review_data/date_report.xlsx
 ```
 
-기존 형식 규칙의 `name`은 규칙 이름, `date_column`은 점검할 열,
-`after_days`는 기준 날짜부터 경과해야 하는 일수(해당 일수 포함),
-`action`은 검토 대상에 표시할 조치입니다. `rules` 배열에 규칙을 추가할 수 있습니다.
-날짜 문자열은 `YYYY-MM-DD` 형식을 사용합니다.
-검사 기준일을 생략하면 실행 환경의 오늘 날짜를 사용합니다.
+옵션 없이 실행하면 `masked_data`의 회원·주문 파일을 읽어
+`review_data/date_report.xlsx`를 만듭니다. `--input`에는 파일을 하나 이상 지정할 수 있고,
+각 엑셀의 첫 번째 시트만 읽습니다. 검사 기준일을 생략하면 오늘 날짜를 사용합니다.
+원본 파일과 규칙 파일은 변경하지 않으며 같은 결과 경로로 재실행하면 결과를 덮어씁니다.
 
-함수 입출력:
+| 계산 항목 | 설정 적용 방식 |
+| --- | --- |
+| 일반 날짜 계산 (`calendar`) | 기준 날짜에 달력 기간을 더하고 offset 적용 |
+| 보존기간 계산 (`civil_period`) | 초일 산입 정책에 따른 기산일부터 기간 만료일 계산 |
+| R02~R05 검토 시작일 | period의 기간 만료일 + offset_days |
+| R02~R05 처리 기준일 | deadline_period의 기간 만료일 (그 날 종료 시 만료) |
+| R02~R05 기간 충족일 | 기간 만료일의 다음 날 |
+| 반복 주기 | 최초 기준 날짜를 유지해 기간 × 주기로 계산 |
 
-- `date_check.select_retention_rules(rules)`: 전체 규칙 → 보유기간 규칙
-- `date_check.extract_expired_targets(report)`: 전체 결과 → 보유기간 만료 검토 대상 표
-- `load_rules(path)`: JSON 파일 경로 → 검증된 규칙 목록
-- `check_dates(df, rules, reference_date=None)`: 원본 DataFrame, 규칙 목록,
-  검사 기준일 → 점검 결과 DataFrame
+일반 날짜 덧셈과 기간의 만료일 계산은 별도 함수로 구분합니다.
+R02~R05는 `date_calculation.method=civil_period`, `include_start_day=false`로
+설정해 기준 날짜의 다음 날부터 기간을 셉니다. 해당 기산일에 월·년을 더한 날의
+전날을 만료일로 삼고, 해당일이 없으면 그 달 말일로 맞춥니다.
+만료일 당일에는 `기간 충족 여부=N`, 다음 날부터 `Y`로 표시합니다.
 
-보고서에는 행 위치(0부터 시작), 규칙, 날짜 컬럼, 기준 날짜, 검사 기준일,
-경과 일수, 상태, 조치와 규칙 ID, 만료일, 근거, 비고가 담깁니다.
-빈 날짜는 건너뛰며 날짜 형식 오류와 미래 날짜는 별도로 표시합니다.
-규칙에 지정한 열이 없으면 경고 후 해당 규칙만 건너뜁니다.
+예를 들어 2023-02-28부터 6개월을 초일 불산입으로 계산하면 기산일은 3월 1일,
+만료일은 8월 31일, 기간 충족일은 9월 1일입니다. 일반 날짜 덧셈은 8월 28일이므로
+서로 바꿔 사용할 수 없습니다. C01의 기념일 계산은 기존 `calendar` 방식을 유지합니다.
+오전 0시부터 시작하는 기간 등 초일 산입 사유가 확인되면 규칙의
+`include_start_day`를 true로 지정해야 하며, 엔진은 이를 자동 추정하지 않습니다.
 
-`date_report.xlsx`에 두 시트를 저장합니다.
+이 구현은 [민법 제157·159·160조](https://www.law.go.kr/lsLinkProc.do?chrClsCd=010202&datClsCd=010102&gubun=admRul&joNo=015700000%5E015900000%5E016000000&lsId=44508&lsNm=%EB%AF%BC%EB%B2%95&mode=10)의
+초일·기간 말일·역법 계산 부분을 대상으로 합니다. 제161조의 토요일·공휴일 연장은
+현재 지원하지 않으므로 `holiday_adjustment=none`을 명시하고 보고서에도
+`휴일 연장 미적용`이라고 표시합니다. 이를 모든 법정 기한의 확정 계산으로 사용하면 안 됩니다.
+개별 규정과 실제 기산점, 휴일 연장 적용 여부는 검토 과정에서 별도로 확인해야 합니다.
 
-- `전체 점검 결과`: 검토 대상, 기간 미도래, 미래 날짜, 날짜 형식 오류
-- `보유기간 만료 대상`: 전체 결과 중 상태가 `검토 대상`인 보유기간 결과
+검사 기준일이 검토 시작일 이상이면 날짜 조건상 검토 대상입니다.
+R01은 탈퇴일부터 검토하며 5일을 기다리지 않습니다. R02~R04는 기간 만료일 30일 전,
+R05는 7일 전부터 사전 검토에 포함합니다. 만료일 당일에는 `보존기간 만료일 (종료 전)`으로,
+다음 날부터 `보존기간 충족`으로 표시합니다. R01의 처리기한과 R02~R05의 보존기간은 구분합니다.
 
-두 시트 모두 행 위치와 회원ID(입력에 있을 때)를 제공하며 빈 결과도 열 제목을 유지합니다.
-현재 계산 정책은 만료일 당일부터 검토 대상으로 분류합니다. 실제 파기는 수행하지 않습니다.
-`date_engine.py`를 직접 실행하는 대신 `python date_check.py`를 사용하세요.
-검증 명령은 `python -m unittest test_date_engine -v`입니다.
+결과 파일에는 다음 네 시트를 저장합니다.
+
+- `검토 대상`: 사전 검토를 포함한 R01~R05 날짜 조건상 후보
+- `확인 필요`: 미래 날짜, 날짜 형식 오류, 날짜 계산 오류
+- `전체 점검 결과`: 검토 대상과 기간 미도래·날짜 확인 필요 결과
+- `규칙 적용 현황`: 파일·규칙별 필요 날짜 열 유무, 빈 날짜 수, 점검·후보·확인 필요 건수
+
+결과에는 원본 파일, 회원ID·주문ID·기록ID·이벤트ID(입력에 있을 때), 행 위치와 엑셀 행,
+기간 계산 기준·기산일·기간 만료일·기간 충족일·기간 충족 여부,
+검토 시작일·처리 기준일·재점검일, 남은 일수, 상태와 검토 단계, 조치·근거·비고를 기록합니다.
+한 주문이 R02와 R03에 모두 해당하면 두 건으로 표시합니다. 후보 수는 사람 수가 아닌
+기록·규칙 조합 수입니다. 원본의 다른 개인정보 열은 보고서에 복사하지 않습니다.
+
+빈 날짜는 해당 규칙에서 건너뛰며 빈 날짜 수를 적용 현황에 남깁니다.
+날짜 열이 없는 R04·R05는 `날짜 열 없음`으로 표시하며 검토 대상이 없다고 단정하지 않습니다.
+향후 별도 분쟁·광고 기록 파일을 `--input`에 추가하면 해당 날짜 열로 검사할 수 있습니다.
+
+현재 수집 원본에는 완료 이력이 없습니다. 따라서 날짜 조건상 후보만 만들고,
+완료 여부·별도 보관 사유·실제 파기 여부는 검토자가 별도로 확인해야 합니다.
+보고서를 다시 읽어 완료 이력으로 취급하거나 자동 파기하지 않습니다.
+`schedule` 설정은 운영 설명이며 이 프로그램을 매일 예약 실행하는 기능은 아닙니다.
+설정에 적힌 근거는 보고서에 전달하며 엔진이 법적 타당성을 판단하지는 않습니다.
+
+공통 엔진 함수:
+
+- `load_rules(path)`: 규칙을 검증하고 운영·기존 형식을 공통 구조로 변환
+- `add_period(start, period, multiplier=1)`: 기념일 등 일반 날짜 덧셈
+- `calculate_period_end(base, period, *, include_start_day=False, multiplier=1)`: 휴일 연장을 제외한 기간의 마지막 날 계산
+- `calculate_rule_dates(base, rule, cycle=1)`: 검증된 규칙의 지정 주기 날짜 계산
+- `check_dates(df, rules, reference_date=None, *, cycle=None)`: 날짜 조건 점검 표 반환
+
+엔진에는 R/C 업무 ID별 분기나 동의 상태·완료 이력 판단을 넣지 않았습니다.
+반복 규칙을 `check_dates`에 전달할 때는 cycle을 명시해야 합니다.
+C01/C02의 실행 파일은 아직 만들지 않았습니다. 향후 실행 모듈이 현재 동의 여부와
+주기별·이벤트별 완료 이력을 확인하고 검사할 주기를 선택해야 합니다.
+엔진의 `재점검 대상`은 날짜 조건만 뜻하며 실제 미완료·실패 여부를 뜻하지 않습니다.
+
+검증: `python -m unittest test_date_engine test_date_check -v`
 
 ## 폴더 스캐너
 
@@ -157,8 +192,8 @@ python folder_scanner.py --input "검사할폴더" --output "검사결과" --rec
 
 ```powershell
 python make_fake_db.py --date 2026-12-16 --seed 42 --output test_data/fake_members.xlsx
-python date_check.py --input test_data/fake_members.xlsx --date 2026-12-16 --output test_data/member_date_report.xlsx
-python date_check.py --input test_data/fake_orders.xlsx --date 2026-12-16 --output test_data/order_date_report.xlsx
+python detect_mask.py --input test_data/fake_members.xlsx test_data/fake_orders.xlsx --output masked_data
+python date_check.py --input masked_data/masked_members.xlsx masked_data/masked_orders.xlsx --date 2026-12-16 --output review_data/date_report.xlsx
 ```
 
 `--output`은 회원 파일 경로입니다. 주문 파일은 기본으로 같은 폴더에 생성하며,
@@ -182,9 +217,6 @@ R04의 분쟁처리 기록, R05의 표시·광고 기록, C02의 의사표시 �
 필요하므로 생성하지 않습니다. `rules_application.json`의 규칙 자체는 유지합니다.
 `공급완료일`은 결제일과 별개이며, 현재 R03 설정의 기산점은 여전히 결제일입니다.
 
-기존 `date_check.py`는 기본으로 `rules.json`의 R01~R05를 검사하고 파일에 없는 날짜
-열은 경고 후 건너뜁니다. 사전 검토·반복 안내·완료 제외 기능은 아직 구현하지 않았습니다.
-주문별 결과는 보고서의 `행 위치`를 원본 주문 표에 대응시켜 확인할 수 있습니다.
-이 생성기는 검토 목록 실행 기능이나 법적 판단을 추가하지 않습니다.
+날짜 점검은 위의 마스킹된 파일 입력 예시를 사용하세요. 데이터 생성기는 검토 실행이나 법적 판단을 수행하지 않습니다.
 
 검증: `python -m unittest test_make_fake_db -v`
