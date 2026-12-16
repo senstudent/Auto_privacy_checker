@@ -1,4 +1,4 @@
-﻿# privacy-checker
+# privacy-checker
 
 엑셀 속 개인정보(주민등록번호·전화번호·이메일·카드번호·이름·주소)를 탐지하고 마스킹하는 파이썬 도구입니다.
 개인정보 안전성 확보조치와 가명처리 실무를 연습하기 위해 만들었습니다.
@@ -248,3 +248,52 @@ R04·R05의 기준 열인 처리일·광고일은 새 파일에 포함됩니다.
 
 `build_fake_db()`는 회원·주문·분쟁·광고 DataFrame 네 개를 순서대로 반환합니다.
 검증: `python -m unittest test_fake_records -v`
+
+## 보유기간 대상 선택 후 마스킹 (2번 → 1번)
+
+`mask_retention_targets.py`는 원본 파일에서 날짜 조건에 맞는 행을 고른 뒤
+`pii_engine.mask_personal_data()`로 마스킹하여 별도의 결과 파일을 만듭니다.
+규칙 선택은 `date_check.py`의 함수를, 날짜 계산은 `date_engine.py`를 사용합니다.
+`date_report.xlsx`를 다시 읽거나 덮어쓰지 않으며 기존 검토 보고서 생성과 독립적으로 실행합니다.
+
+```powershell
+python mask_retention_targets.py --date 2026-12-16
+python mask_retention_targets.py --input test_data/fake_members.xlsx test_data/fake_orders.xlsx test_data/fake_disputes.xlsx test_data/fake_ads.xlsx --rules rules_application.json --date 2026-12-16 --output retention_masked_data
+```
+
+기본 입력은 `test_data`의 마스킹 전 네 파일입니다. 출력은 `retention_masked_data`이며,
+날짜와 규칙 파일을 동일하게 지정하면 기존 검토 결과와 비교할 수 있습니다.
+이 단계는 폴더 전체를 마스킹하는 `detect_mask.py`와 용도가 다릅니다.
+
+- R01: 유효한 탈퇴일에 도달한 회원 정보 선택
+- R02~R05: 기간 충족 여부가 Y인 기록 선택. 사전 검토 기간과 만료일 당일은 제외
+- 한 행에 R02·R03 등 여러 규칙이 적용되면 모두 충족해야 행 전체를 선택
+- 일부 규칙만 충족하거나 다른 규칙의 날짜가 빠지면 보류. 결제일이 없는 미결제 기록도 임의로 판단하지 않음
+- 입력에 보관예외사유 또는 진행 중인 분쟁이 표시되면 보류
+- 탈퇴일 없는 회원, 처리 중인 분쟁, 게시종료일·광고일 없는 광고는 대상 아님으로 구분
+- 잘못된 날짜·미래 날짜·날짜 계산 오류는 보류
+
+회원ID만으로 다른 주문까지 선택하지 않습니다. 각 입력 파일을 읽은 시점의 행 위치로
+대상을 정확히 선택하며, 한 행이 여러 규칙에 해당해도 결과에는 한 번만 저장합니다.
+회원ID·주문ID·기록ID와 날짜 등은 보존하고 원본 행에 있는 개인정보를 마스킹합니다.
+결과 파일에는 선택한 행만 저장하며, 대상이 없어도 열 제목을 유지합니다.
+
+결과 파일:
+
+- `retention_masked_members.xlsx`: 선택된 회원 정보
+- `retention_masked_orders.xlsx`: 선택된 주문 기록
+- `retention_masked_disputes.xlsx`: 선택된 분쟁 기록
+- `retention_masked_ads.xlsx`: 선택된 광고 기록
+- `target_masking_report.xlsx`: 실행 요약, 대상 판정, 개인정보 탐지 시트
+
+대상 판정 시트에는 원본 파일·원본 엑셀 행·각 ID·충족 규칙·선택 또는 보류 사유·결과 엑셀 행을
+기록합니다. 원본 개인정보 값은 판정·탐지 보고서와 콘솔에 복사하지 않습니다.
+광고처럼 가릴 개인정보가 없으면 `탐지된 개인정보 없음`으로 표시합니다.
+중간에 마스킹 전 대상 엑셀을 저장하지 않고 프로그램 안에서 선택과 마스킹을 수행합니다.
+
+이 결과는 실제 파기를 수행하지 않는 프로젝트 시연용입니다. 예외 표시가 없는 기록도
+보관 예외를 모두 확인한 것으로 간주하지 않으며 `별도 확인 필요 (프로젝트 시연)`으로 남깁니다.
+완료 이력 확인과 실제 파기 여부 판단은 별도입니다. R02~R05는 기간 충족일을 계산하는
+civil_period 설정이 필요하며, 기념일 계산만 있는 구형 설정으로는 실행하지 않습니다.
+
+검증: `python -m unittest test_mask_retention_targets -v`
