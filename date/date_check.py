@@ -1,4 +1,29 @@
-﻿"""마스킹된 엑셀에서 R01~R05의 날짜 조건에 맞는 검토 후보를 추출합니다."""
+﻿"""마스킹된 엑셀에서 R01~R05의 날짜 조건에 맞는 검토 후보를 추출합니다.
+
+input 파일 :
+    개인정보 마스킹 후 저장된 엑셀
+        masked_data/masked_members.xlsx : 회원ID, 탈퇴일, 탈퇴사유, 탈퇴사유상세, 탈퇴사유코드, 탈퇴사유코드상세
+
+    주문 정보 마스킹 후 저장된 엑셀
+        masked_data/masked_orders.xlsx : 회원ID, 주문ID, 주문일, 배송완료일, 취소일, 반품일
+
+    불만분쟁 마스킹 후 저장된 엑셀
+        masked_data/masked_disputes.xlsx : 회원ID, 주문ID, 기록ID, 접수일, 불만분쟁유형, 불만분쟁내용, 처리결과, 처리상태
+
+    광고 마스킹 후 저장된 엑셀
+        masked_data/masked_ads.xlsx : 회원ID, 광고명, 광고유형, 게시시작일, 게시종료일, 광고내용
+
+output 파일 :
+    파기 대상 검토 및 확인 필요 기록을 포함한 엑셀
+        review_data/date_report.xlsx : 검토 대상, 확인 필요, 전체 점검 결과, 규칙 적용 현황 시트 포함
+
+            검토 대상 시트 : R01~R05 규칙에 따라 검토가 필요한 기록만 추출합니다. 실제 삭제 여부를 확정하지 않습니다.
+
+            확인 필요 시트 : 날짜 판정이 불확실한 기록만 추출합니다. 실제 삭제 여부를 확정하지 않습니다.
+
+            전체 점검 결과 시트 : 모든 기록과 날짜 판정 결과를 포함합니다.
+
+"""
 
 import argparse
 from datetime import date
@@ -6,7 +31,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from date_engine import DATE_ISSUE_STATUSES, DEFAULT_RULES, check_dates, load_rules, parse_date
+from date.date_engine import DATE_ISSUE_STATUSES, DEFAULT_RULES, check_dates, load_rules, parse_date
 
 
 # 공통 엔진에는 업무 ID를 넣지 않습니다. 이번 실행 범위만 여기서 정합니다.

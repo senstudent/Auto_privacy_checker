@@ -2,6 +2,20 @@
 
 실행: python make_fake_db.py --date 2026-12-16 --seed 42
 분쟁의 회원ID·주문ID는 실제 생성된 주문에서 가져옵니다. 광고는 독립 기록입니다.
+
+
+output 파일:
+    개인 정보 회원 엑셀
+        test_date/fake_members.xlsx : 회원ID, 이름, 주민등록번호, 전화번호, 이메일, 주소, 가입일, 탈퇴일, 광고수신동의, 수신동의일, 메모
+
+    주문 정보 기록 엑셀
+        test_date/fake_orders.xlsx : 주문ID, 회원ID, 주문일, 결제일, 공급완료일, 주문상태, 주문금액
+
+    불만분쟁 기록 엑셀
+        test_date/fake_disputes.xlsx : 기록ID, 회원ID, 주문ID, 접수일, 불만분쟁유형, 불만분쟁내용, 처리결과, 처리상태, 처리일
+
+    광고 기록 엑셀
+        test_date/fake_ads.xlsx : 기록ID, 광고명, 광고유형, 게시시작일, 게시종료일, 광고일, 광고내용
 """
 
 import argparse
@@ -12,7 +26,8 @@ from pathlib import Path
 import pandas as pd
 from faker import Faker
 
-from date_engine import calculate_rule_dates, load_rules
+
+from date.date_engine import calculate_rule_dates, load_rules
 
 
 DEFAULT_RULES = Path(__file__).with_name("rules_application.json")

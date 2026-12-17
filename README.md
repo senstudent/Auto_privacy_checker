@@ -3,6 +3,85 @@
 엑셀 속 개인정보(주민등록번호·전화번호·이메일·카드번호·이름·주소)를 탐지하고 마스킹하는 파이썬 도구입니다.
 개인정보 안전성 확보조치와 가명처리 실무를 연습하기 위해 만들었습니다.
 
+## 폴더 구조와 역할
+
+현재 프로젝트는 실행 코드, 규칙 설정, 입력 자료, 결과 자료를 폴더별로 나눠 관리합니다.
+
+```text
+Auto_privacy_checker/
+├─ fake_directory/          가짜 입력 자료 생성 코드
+├─ scanning/                폴더에서 파일 경로를 찾는 코드
+├─ masking/                 개인정보 탐지·마스킹 엔진과 실행 코드
+├─ date/                    공통 날짜 엔진과 보유기간 검토 실행 코드
+├─ connect/                 날짜 판정과 대상 기록 마스킹을 연결하는 코드
+├─ json/                    검사 규칙 설정 파일
+├─ test_data/               마스킹 전 가짜 원본 엑셀
+├─ masked_data/             전체 입력 파일의 마스킹 사본과 탐지 보고서
+├─ review_data/             날짜 점검 및 검토 후보 보고서
+├─ retention_masked_data/   보유기간 조건에 해당하는 기록의 마스킹 결과
+├─ outputs/                 보조 산출물 보관 공간
+└─ __pycache__/             Python이 자동 생성하는 실행 캐시
+```
+
+### 코드 폴더
+
+- **`fake_directory/`**: `make_fake_db.py`가 회원·주문·불만분쟁·광고 테스트 자료를
+  생성합니다. 실제 개인정보 대신 가짜 데이터를 사용하며, 날짜 경계 사례도 포함합니다.
+- **`scanning/`**: `folder_scanner.py`가 지정한 폴더와 하위 폴더에서 지원 확장자의
+  경로를 찾습니다. 현재는 경로 탐색 단계이며, 찾은 파일의 날짜 검사나 마스킹을
+  자동으로 실행하는 통합 모듈은 아닙니다.
+- **`masking/`**: `pii_engine.py`는 표의 개인정보를 탐지·마스킹하는 공통 기능을
+  제공합니다. `detect_mask.py`는 엑셀을 읽고 이 엔진을 호출해 마스킹 사본과
+  탐지 보고서를 저장합니다.
+- **`date/`**: `date_engine.py`는 규칙 읽기, 날짜 계산 및 비교를 담당합니다.
+  `date_check.py`는 보유기간 업무에 필요한 규칙을 선택하고, 마스킹된 자료를
+  검사하여 검토 후보·확인 필요 기록·전체 결과·규칙 적용 현황을 저장합니다.
+- **`connect/`**: `mask_retention_targets.py`가 날짜 엔진과 마스킹 엔진을 연결합니다.
+  마스킹 전 원본을 다시 검사해 조건에 해당하는 기록을 선택하고 별도 마스킹 결과와
+  판정 보고서를 저장합니다. 기존 날짜 보고서를 입력으로 읽는 방식은 아닙니다.
+
+### 설정·데이터 폴더
+
+- **`json/`**: `rules.json`, `rules_application.json`을 보관합니다. 규칙별 대상,
+  기준 날짜 열, 기간과 조치 등 검사 설정을 관리합니다. 사용할 파일은 실행 옵션
+  `--rules`로 명시할 수 있습니다.
+- **`test_data/`**: `fake_members.xlsx`, `fake_orders.xlsx`, `fake_disputes.xlsx`,
+  `fake_ads.xlsx` 등 가짜 원본 자료를 보관합니다. 원본을 사용하는 연결 모듈의 입력입니다.
+- **`masked_data/`**: `masked_members.xlsx`, `masked_orders.xlsx`,
+  `masked_disputes.xlsx`, `masked_ads.xlsx`와 `detect_report.xlsx`를 보관합니다.
+  날짜 검토 실행 파일은 기본적으로 이 마스킹 사본들을 읽습니다.
+- **`review_data/`**: `date_report.xlsx`를 보관합니다. 검토 대상, 확인 필요,
+  전체 점검 결과, 규칙 적용 현황을 확인하는 보고서 폴더입니다.
+- **`retention_masked_data/`**: `retention_masked_*.xlsx`와
+  `target_masking_report.xlsx`를 보관합니다. 전체 자료를 마스킹하는 `masked_data/`와
+  달리, 보유기간 조건에 따라 선택한 기록의 처리 결과를 확인하는 공간입니다.
+- **`outputs/`**: 문서 검토 자료 등 보조 산출물을 보관하는 공간입니다.
+  현재 확인한 실행 코드의 기본 데이터 입출력 경로는 아닙니다.
+- **`__pycache__/`**: Python이 자동 생성하는 `.pyc` 캐시입니다. 직접 작성하거나
+  검사 입력 자료를 넣는 폴더가 아닙니다. 하위 코드 폴더에도 생성될 수 있습니다.
+
+### 폴더 간 처리 흐름
+
+```text
+fake_directory/ → test_data/ → masking/ → masked_data/ → date/ → review_data/
+                      └────→ connect/ → retention_masked_data/
+json/ ─────────────────────→ 날짜 판정에 사용할 규칙 제공
+```
+
+화살표는 각 실행 파일을 순서대로 호출했을 때의 흐름입니다. 파일을 폴더에 넣기만
+하면 자동 실행되는 구조는 아니며, 생성기 출력 경로는 실행 옵션으로 지정합니다.
+프로젝트 루트에서 `python -m 폴더명.모듈명`으로 실행합니다.
+
+```powershell
+python -m fake_directory.make_fake_db --rules json/rules_application.json --output test_data/fake_members.xlsx
+python -m masking.detect_mask --input test_data/fake_members.xlsx test_data/fake_orders.xlsx test_data/fake_disputes.xlsx test_data/fake_ads.xlsx
+python -m date.date_check --rules json/rules_application.json
+python -m connect.mask_retention_targets --rules json/rules_application.json
+```
+
+이 명령들은 결과 파일을 생성하거나 기존 결과를 덮어쓸 수 있습니다.
+`--rules`는 폴더 이동 후에도 규칙 위치를 명확히 지정하기 위한 옵션입니다.
+
 ## 실행 방법
 pip install pandas faker openpyxl
 python make_fake_db.py   # 가짜 회원 DB 생성

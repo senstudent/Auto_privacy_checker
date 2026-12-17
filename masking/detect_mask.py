@@ -2,6 +2,42 @@
 
 실행: python detect_mask.py --input test_data/fake_members.xlsx test_data/fake_orders.xlsx
 각 파일의 첫 번째 시트를 처리합니다. 원본 개인정보는 콘솔에 출력하지 않습니다.
+
+input 파일 :
+
+    개인정보 마스킹 전 엑셀
+        test_data/fake_members.xlsx : 회원ID, 이름, 이메일, 전화번호, 주소, 주민등록번호
+
+    주문 정보 마스킹 전 엑셀
+        test_data/fake_orders.xlsx : 회원ID, 주문ID, 주문일, 배송완료일, 취소일, 반품일
+
+    불만분쟁 마스킹 전 엑셀
+        test_data/fake_disputes.xlsx : 회원ID, 주문ID, 기록ID, 접수일, 불만분쟁유형, 불만분쟁내용, 처리결과, 처리상태
+        
+    광고 마스킹 전 엑셀
+        test_data/fake_ads.xlsx : 회원ID, 광고명, 광고유형, 게시시작일, 게시종료일, 광고내용
+
+output 파일 :
+    
+    개인정보 마스킹 후 저장된 엑셀
+        masked_data/masked_members.xlsx : 회원ID, 이름, 이메일, 전화번호, 주소, 주민등록번호
+
+    주문 정보 마스킹 후 저장된 엑셀
+        masked_data/masked_orders.xlsx : 회원ID, 주문ID, 주문일, 배송완료일, 취소일, 반품일
+
+    불만분쟁 마스킹 후 저장된 엑셀    
+        masked_data/masked_disputes.xlsx : 회원ID, 주문ID, 기록ID, 접수일, 불만분쟁유형, 불만분쟁내용, 처리결과, 처리상태
+
+    광고 마스킹 후 저장된 엑셀
+        masked_data/masked_ads.xlsx : 회원ID, 광고명, 광고유형, 게시시작일, 게시종료일, 광고내용
+
+    탐지 보고서
+        masked_data/detect_report.xlsx : 파일별 요약과 열별 탐지 결과 시트 포함
+
+            파일별 요약 시트 : 각 입력 파일의 행 수와 탐지 건수 합계를 보여 준다.
+
+            열별 탐지 결과 시트 : 각 입력 파일의 열별 탐지 건수를 보여 준다.
+
 """
 
 import argparse
@@ -9,7 +45,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from pii_engine import mask_personal_data
+from masking.pii_engine import mask_personal_data
 
 
 DEFAULT_INPUTS = [

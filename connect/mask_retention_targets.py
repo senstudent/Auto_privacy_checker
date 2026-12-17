@@ -2,6 +2,38 @@
 
 실행: python mask_retention_targets.py --date 2026-12-16
 기존 date_report.xlsx는 읽거나 변경하지 않습니다. 실제 삭제 없이 결과 파일만 만듭니다.
+
+
+input 파일 :
+    개인정보 원본 엑셀
+        test_data/fake_members.xlsx : 회원ID, 이름, 이메일, 전화번호, 주소, 주민등록번호
+    
+    주문 정보 원본 엑셀
+        test_data/fake_orders.xlsx : 회원ID, 주문ID, 주문일, 배송완료일, 취소일, 반품일
+    
+    불만 분쟁 원본 엑셀
+        test_data/fake_disputes.xlsx : 회원ID, 주문ID, 기록ID, 접수일, 불만분쟁유형, 불만분쟁내용, 처리결과, 처리상태
+    
+    광고 기록 원본 엑셀
+        test_data/fake_ads.xlsx : 회원ID, 광고명, 광고유형, 게시시작일, 게시종료일, 광고내용
+
+output 파일 :
+    보유기간 대상 마스킹 결과 엑셀
+        retention_masked_data/retention_masked_members.xlsx : 회원ID, 이름, 이메일, 전화번호, 주소, 주민등록번호
+    
+        retention_masked_data/retention_masked_orders.xlsx : 회원ID, 주문ID, 주문일, 배송완료일, 취소일, 반품일
+    
+        retention_masked_data/retention_masked_disputes.xlsx : 회원ID, 주문ID, 기록ID, 접수일, 불만분쟁유형, 불만분쟁내용, 처리결과, 처리상태
+    
+        retention_masked_data/retention_masked_ads.xlsx : 회원ID, 광고명, 광고유형, 게시시작일, 게시종료일, 광고내용
+        
+        retention_masked_data/target_masking_report.xlsx : 실행 요약, 대상 판정, 개인정보 탐지 시트 포함
+            실행 요약 시트 : 각 입력 파일의 행 수와 마스킹 대상 행 수, 개인정보 탐지 건수 합계를 보여 줍니다.
+            
+            대상 판정 시트 : 각 입력 파일의 행별 판정 결과를 보여 줍니다. 마스킹 대상, 보류, 대상 아님으로 구분합니다.
+            
+            개인정보 탐지 시트 : 각 입력 파일의 행별 개인정보 탐지 건수를 보여 줍니다. 마스킹 대상이 아니더라도 탐지 건수가 있을 수 있습니다.
+
 """
 
 import argparse
@@ -10,9 +42,9 @@ from pathlib import Path
 
 import pandas as pd
 
-from date_check import RETENTION_RULE_IDS, format_workbook, select_retention_rules
-from date_engine import DATE_ISSUE_STATUSES, DEFAULT_RULES, check_dates, load_rules, parse_date
-from pii_engine import mask_personal_data
+from date.date_check import RETENTION_RULE_IDS, format_workbook, select_retention_rules
+from date.date_engine import DATE_ISSUE_STATUSES, DEFAULT_RULES, check_dates, load_rules, parse_date
+from masking.pii_engine import mask_personal_data
 
 
 DEFAULT_INPUTS = [
