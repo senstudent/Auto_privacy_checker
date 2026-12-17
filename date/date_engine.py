@@ -10,7 +10,7 @@ import warnings
 import pandas as pd
 
 
-DEFAULT_RULES = Path(__file__).with_name("rules_application.json")
+DEFAULT_RULES = Path(__file__).resolve().parent.parent / "json" / "rules_application.json"
 REPORT_COLUMNS = [
     "행 위치", "엑셀 행", "회원ID", "주문ID", "기록ID", "이벤트ID",
     "규칙 ID", "규칙", "날짜 컬럼", "기준 날짜", "검사 기준일", "주기",

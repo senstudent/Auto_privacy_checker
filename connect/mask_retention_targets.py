@@ -147,9 +147,12 @@ def select_source_records(source: pd.DataFrame, rules: list[dict], reference: da
             "검사 기준일": reference.isoformat(), "판정": decision,
             "기간 조건 충족 규칙": rule_ids, "판정 사유": reason,
             "보관 예외 확인": "별도 확인 필요 (프로젝트 시연)",
-            "결과 파일": "", "결과 엑셀 행": "", "마스킹 결과": "",
+            "결과 파일": "", "결과 엑셀 행": pd.NA, "마스킹 결과": "",
         })
-    return source.iloc[selected].copy().reset_index(drop=True), pd.DataFrame(audit_rows, columns=AUDIT_COLUMNS)
+    audit = pd.DataFrame(audit_rows, columns=AUDIT_COLUMNS)
+    # 행 번호는 빈 값을 허용하는 정수형으로 지정해 pandas의 문자열 추론에 의존하지 않습니다.
+    audit["결과 엑셀 행"] = pd.Series(pd.NA, index=audit.index, dtype="Int64")
+    return source.iloc[selected].copy().reset_index(drop=True), audit
 
 
 def run_target_masking(input_paths: list[str | Path], output_dir: str | Path = DEFAULT_OUTPUT,

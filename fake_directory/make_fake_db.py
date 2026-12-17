@@ -27,10 +27,9 @@ import pandas as pd
 from faker import Faker
 
 
-from date.date_engine import calculate_rule_dates, load_rules
+from date.date_engine import  DEFAULT_RULES, calculate_rule_dates, load_rules
 
 
-DEFAULT_RULES = Path(__file__).with_name("rules_application.json")
 NUM_MEMBERS = 100
 MIN_MEMBERS = 12
 MEMBER_COLUMNS = [
@@ -301,7 +300,7 @@ def main():
     parser.add_argument("--count", type=int, default=NUM_MEMBERS, help="회원 수 (최소 12명)")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--rules", type=Path, default=DEFAULT_RULES)
-    parser.add_argument("--output", type=Path, default=Path("fake_members.xlsx"), help="회원 엑셀 경로")
+    parser.add_argument("--output", type=Path, default=Path("test_data/fake_members.xlsx"), help="회원 엑셀 경로 (기본: test_data/fake_members.xlsx)")
     parser.add_argument("--orders-output", type=Path, help="주문 엑셀 경로 (기본: 회원 파일 옆 fake_orders.xlsx)")
     parser.add_argument("--disputes-output", type=Path, help="분쟁 엑셀 경로 (기본: 회원 파일 옆 fake_disputes.xlsx)")
     parser.add_argument("--ads-output", type=Path, help="광고 엑셀 경로 (기본: 회원 파일 옆 fake_ads.xlsx)")
