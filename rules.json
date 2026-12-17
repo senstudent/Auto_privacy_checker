@@ -1,6 +1,7 @@
 {
   "version": "0.1-draft",
   "updated": "2026-12-03",
+  "description": "rules_application.json의 근거가 되는 기본 법령 리스트. period는 검토·안내 대상 추출 시작 시점이고 deadline_period는 기존 규칙의 기준 기간이다. 원본 rules.json의 기간을 법적 검증 없이 새로 변경한 것이 아니다.",
   "rules": [
     {
       "id": "R01",
