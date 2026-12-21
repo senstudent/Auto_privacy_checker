@@ -1,6 +1,6 @@
 ﻿"""원본을 보존하고 파기 검토·분리보관 판정을 반영한 사본을 만듭니다.
 
-실행: python -m connect.mask_retention_targets --date 2026-12-17
+실행: python -m connect.process_retention_targets --date 2026-12-17
 
 input 파일 :
     개인정보 원본 엑셀
@@ -32,7 +32,7 @@ input 파일 :
 
 output 파일 :
     파기 검토 및 분리보관 대상 제외 사본 엑셀
-        원본 데이터에서 파기 검토 대상과 분리보관 대상을 제외하고 유지 및 보류 대상으로 판정된 기록만 저장합니다.
+        유지·보류 행은 그대로 저장합니다. 파기 검토와 분리보관 대상은 행 전체를 제외합니다.
 
         retention_data/remaining_members.xlsx : 회원ID, 이름, 주민등록번호, 전화번호, 이메일, 주소, 가입일, 탈퇴일, 광고수신동의, 수신동의일, 메모
 
@@ -47,10 +47,10 @@ output 파일 :
         retention_data/separate_storage.xlsx : orders, disputes 시트 포함
 
             orders 시트 : 탈퇴 회원의 주문 기록 중 보유기간이 남아 있는 기록을 별도로 저장합니다.
-                회원ID, 주문ID, 주문일, 결제일, 공급완료일, 주문상태, 주문금액, 적용 규칙, 근거, 기간 만료일
+                주문 원본의 모든 열, 적용 규칙, 근거, 기간 만료일
 
             disputes 시트 : 탈퇴 회원의 불만 분쟁 기록 중 보유기간이 남아 있는 기록을 별도로 저장합니다.
-                회원ID, 주문ID, 기록ID, 접수일, 처리일, 처리상태, 불만분쟁유형, 적용 규칙, 근거, 기간 만료일
+                분쟁 원본의 모든 열, 적용 규칙, 근거, 기간 만료일
 
 
     보유기간 판정 결과 및 파기 관리대장 엑셀
@@ -88,11 +88,7 @@ RULE_IDS = {
     "disputes": {"R04"}, "ads": {"R05"},
 }
 KEYS = {"members": "회원ID", "orders": "주문ID", "disputes": "기록ID", "ads": "기록ID"}
-# 가짜 데이터 시연용 초안. 기준표 확정 전에는 이름·연락처나 자유 서술 내용을 옮기지 않습니다.
-ARCHIVE_COLUMNS = {
-    "orders": ["회원ID", "주문ID", "주문일", "결제일", "공급완료일", "주문상태", "주문금액"],
-    "disputes": ["회원ID", "주문ID", "기록ID", "접수일", "처리일", "처리상태", "불만분쟁유형"],
-}
+TRANSACTION_TYPES = {"orders", "disputes"}
 OPEN_STATUSES = {"처리중", "접수", "진행중"}
 AUDIT_COLUMNS = [
     "원본 파일", "원본 엑셀 행", "회원ID", "주문ID", "기록ID", "검사 기준일",
@@ -115,7 +111,7 @@ def read_sources(paths, rules):
         if kind in sources:
             raise ValueError(f"{kind} 입력 파일이 중복되었습니다.")
         required = {KEYS[kind]}
-        if kind in ARCHIVE_COLUMNS:
+        if kind in TRANSACTION_TYPES:
             required.update(["회원ID", "주문ID"])
         if kind == "disputes":
             required.add("처리상태")
@@ -159,7 +155,7 @@ def check_links(sources):
             reason = hold_reason(row)
             if reason:
                 holds[kind, i] = reason
-            if kind in ARCHIVE_COLUMNS:
+            if kind in TRANSACTION_TYPES:
                 member = row["회원ID"]
                 if not member.strip() or member_counts.get(member, 0) != 1:
                     holds[kind, i] = "회원ID 연결 확인 필요"
@@ -200,14 +196,14 @@ def decide_record(kind, row, findings, member_status, reason):
     if set(findings["규칙 ID"]) != RULE_IDS[kind]:
         return "보류", "보유기간 계산에 필요한 날짜 누락"
 
-    if kind in ARCHIVE_COLUMNS and member_status.get(row["회원ID"]) == "보류":
+    if kind in TRANSACTION_TYPES and member_status.get(row["회원ID"]) == "보류":
         return "보류", "회원 상태 확인 필요"
     expired = findings["기간 충족 여부"].eq("Y")
     if expired.all():
         return "파기 검토", "모든 보유기간 충족"
     if expired.any():
         return "보류", "같은 기록의 일부 보유기간만 충족"
-    if kind in ARCHIVE_COLUMNS and member_status.get(row["회원ID"]) == "파기 검토":
+    if kind in TRANSACTION_TYPES and member_status.get(row["회원ID"]) == "파기 검토":
         return "분리보관", "탈퇴 회원의 보유기간이 남은 기록"
     return "유지", "보유기간 미충족"
 
@@ -245,12 +241,14 @@ def save_results(folder, sources, audits, summary):
         audit.loc[keep, "결과 파일"] = filename
         audit.loc[keep, "결과 엑셀 행"] = range(2, 2 + int(keep.sum()))
 
-        if kind in ARCHIVE_COLUMNS:
+        if kind in TRANSACTION_TYPES:
             separate = audit["판정"].eq("분리보관")
-            columns = [name for name in ARCHIVE_COLUMNS[kind] if name in source]
-            archive = source.loc[separate, columns].copy()
+            archive = source.loc[separate].copy()
             for name in ["적용 규칙", "근거", "기간 만료일"]:
-                archive[name] = audit.loc[separate, name]
+                label = name
+                while label in archive.columns:
+                    label = f"판정 {label}"
+                archive[label] = audit.loc[separate, name]
             archives[kind] = archive
             audit.loc[separate, "결과 파일"] = f"separate_storage.xlsx ({kind})"
             audit.loc[separate, "결과 엑셀 행"] = range(2, 2 + len(archive))

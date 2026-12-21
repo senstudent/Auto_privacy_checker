@@ -60,7 +60,7 @@ python -m connect.process_retention_targets --date 2026-12-17
 | [masking/](masking/) | `pii_engine.py`에서 탐지·마스킹, `detect_mask.py`에서 엑셀 입출력 |
 | [date/](date/) | `date_engine.py`에서 날짜 계산, `date_check.py`에서 보유기간 검토 목록 작성 |
 | [connect/](connect/process_retention_targets.py) | `process_retention_targets.py`에서 원본 기록 연결, 행별 판정 및 사본 생성 |
-| [json/](json/) | 기본 실행 설정 [rules_application.json](json/rules_application.json)과 기본 기간을 정리한 [rules.json](json/rules.json) |
+| [json/](json/) | 날짜 설정 [rules_application.json](json/rules_application.json), 기본 기간 [rules.json](json/rules.json) |
 | [scanning/](scanning/folder_scanner.py) | `folder_scanner.py`에서 확장자별 경로 검색 |
 | `test_data/` | 가짜 원본 네 파일 |
 | `masked_data/` | 마스킹 사본 네 파일과 `detect_report.xlsx` |
@@ -276,8 +276,8 @@ C01/C02의 실행 파일은 아직 만들지 않았습니다. 향후 실행 모�
 
 | 판정 | 대표 조건 | 결과 |
 | --- | --- | --- |
-| 파기 검토 | 보류 사유가 없는 탈퇴 회원 또는 적용되는 보유기간을 모두 충족한 기록 | 잔여 사본에서 제외하고 관리대장 초안에 기록 |
-| 분리보관 | 탈퇴 회원의 주문·처리 완료 분쟁 중 적용되는 보유기간이 모두 남은 기록 | 잔여 사본에서 제외하고 지정한 열만 별도 저장 |
+| 파기 검토 | 보류 사유가 없는 탈퇴 회원 또는 적용되는 보유기간을 모두 충족한 기록 | 잔여 사본에서 행 전체를 제외하고 관리대장 초안에 기록 |
+| 분리보관 | 탈퇴 회원의 주문·처리 완료 분쟁 중 적용되는 보유기간이 모두 남은 기록 | 잔여 사본에서 제외하고 원본의 모든 열을 별도 저장 |
 | 유지 | 탈퇴일이 없는 회원, 활동 회원의 기간 미충족 주문, 게시종료일과 광고일이 모두 없는 광고 등 | 잔여 사본에 유지 |
 | 보류 | ID 연결 오류, 날짜 오류, 결제일 누락, 일부 기간만 충족, 보관 예외, 진행 중인 분쟁 등 | 잔여 사본에 유지하고 사유 기록 |
 
@@ -288,16 +288,16 @@ C01/C02의 실행 파일은 아직 만들지 않았습니다. 향후 실행 모�
 
 1. `retention_data/retention_report.xlsx`의 **실행 요약**에서 파일별 전체 건수와 네 판정의 합계를 비교합니다.
 2. **대상 판정**에서 원본 엑셀 행, 각 ID, 판정 사유, 적용 규칙, 근거, 결과 위치를 확인합니다.
-3. **파기 관리대장 초안**에서 사본에서 제외한 파기 검토 기록을 확인합니다. 원본 처리 상태는 `원본 미처리`이며 실제 파기 완료일과 확인자는 비어 있습니다. 매번 해당 실행 건만 기록합니다.
+3. **파기 관리대장 초안**의 `사본 처리`에서 파기 검토 행별 처리 내역을 확인합니다. 원본 처리 상태는 `원본 미처리`이며 실제 파기 완료일과 확인자는 비어 있습니다. 매번 해당 실행 건만 기록합니다.
 
 | `retention_data/` 파일 | 내용 |
 | --- | --- |
 | `remaining_members.xlsx`, `remaining_orders.xlsx`, `remaining_disputes.xlsx`, `remaining_ads.xlsx` | 원본별 유지·보류 행과 원본 열 |
-| `separate_storage.xlsx` → `orders` | 회원ID, 주문ID, 주문일, 결제일, 공급완료일, 주문상태, 주문금액 |
-| `separate_storage.xlsx` → `disputes` | 회원ID, 주문ID, 기록ID, 접수일, 처리일, 처리상태, 불만분쟁유형 |
+| `separate_storage.xlsx` → `orders` | 분리보관 대상 주문의 모든 열 |
+| `separate_storage.xlsx` → `disputes` | 분리보관 대상 분쟁의 모든 열 (불만분쟁내용·처리결과 포함) |
 
-분리보관 시트는 `ARCHIVE_COLUMNS` 목록 중 입력에 존재하는 열에 적용 규칙, 근거, 가장 늦은 기간 만료일을 추가합니다.
-현재 분리보관 열과 관리대장 양식은 시연용 초안입니다. 회원 정보는 행 단위로 처리하며 칼럼별 최종 파기·보존 기준표는 아직 반영되지 않았습니다.
+분리보관 시트는 원본 열 순서와 값을 유지하고 적용 규칙, 근거, 가장 늦은 기간 만료일을 뒤에 추가합니다.
+주문자명, 전화번호 등 새 열도 그대로 포함됩니다. 관리대장 양식은 시연용 초안입니다.
 
 ## 폴더 스캐너
 
