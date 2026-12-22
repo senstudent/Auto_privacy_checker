@@ -96,7 +96,7 @@ AUDIT_COLUMNS = [
 ]
 
 
-def read_sources(paths, rules):
+def read_sources(paths, rules, progress=None):
     """날짜 열로 파일을 구분합니다. 연결에 필요한 자료가 빠지면 실행을 중단합니다."""
     sources = {}
     for path in paths:
@@ -119,6 +119,8 @@ def read_sources(paths, rules):
         if missing:
             raise ValueError(f"{path}: 필수 열 누락 {sorted(missing)}")
         sources[kind] = (path, frame)
+        if progress:
+            progress(5 + len(sources) * 10, f"{path.name}  ·  {len(frame):,}건 확인")
 
     missing = set(RULE_IDS) - sources.keys()
     if missing:
@@ -231,13 +233,15 @@ def review_records(kind, path, source, rules, reference, holds, member_status):
     return audit
 
 
-def save_results(folder, sources, audits, summary):
+def build_workbooks(sources, audits, summary):
+    """GUI와 명령행에서 같은 시트 데이터를 사용합니다."""
+    books = {}
     archives = {}
     for kind, audit in audits.items():
         source = sources[kind][1]
         keep = audit["판정"].isin(["유지", "보류"])
         filename = f"remaining_{kind}.xlsx"
-        source.loc[keep].to_excel(folder / filename, index=False, engine="openpyxl")
+        books[filename] = {"Sheet1": source.loc[keep].reset_index(drop=True)}
         audit.loc[keep, "결과 파일"] = filename
         audit.loc[keep, "결과 엑셀 행"] = range(2, 2 + int(keep.sum()))
 
@@ -253,10 +257,7 @@ def save_results(folder, sources, audits, summary):
             audit.loc[separate, "결과 파일"] = f"separate_storage.xlsx ({kind})"
             audit.loc[separate, "결과 엑셀 행"] = range(2, 2 + len(archive))
 
-    with pd.ExcelWriter(folder / "separate_storage.xlsx", engine="openpyxl") as writer:
-        for kind, frame in archives.items():
-            frame.to_excel(writer, sheet_name=kind, index=False)
-        format_workbook(writer)
+    books["separate_storage.xlsx"] = archives
 
     report = pd.concat(audits.values(), ignore_index=True)
     ledger = report.loc[report["판정"].eq("파기 검토")].copy()
@@ -268,17 +269,26 @@ def save_results(folder, sources, audits, summary):
     ledger["원본 처리 상태"] = "원본 미처리"
     ledger["실제 파기 완료일"] = ""
     ledger["확인자"] = ""
-    with pd.ExcelWriter(folder / "retention_report.xlsx", engine="openpyxl") as writer:
-        summary.to_excel(writer, sheet_name="실행 요약", index=False)
-        report.to_excel(writer, sheet_name="대상 판정", index=False)
-        ledger.to_excel(writer, sheet_name="파기 관리대장 초안", index=False)
+    books["retention_report.xlsx"] = {
+        "실행 요약": summary, "대상 판정": report, "파기 관리대장 초안": ledger,
+    }
+    return books
+
+
+def write_workbook(path, sheets):
+    with pd.ExcelWriter(path, engine="openpyxl") as writer:
+        for name, frame in sheets.items():
+            frame.to_excel(writer, sheet_name=name, index=False)
         format_workbook(writer)
+        for sheet in writer.book.worksheets:
+            for row in sheet:
+                for cell in row:
+                    if cell.data_type == "f":
+                        cell.data_type = "s"
 
 
-def run_retention(input_paths, output_dir=DEFAULT_OUTPUT, rules_path=DEFAULT_RULES,
-                  reference_date=None):
+def analyze_retention(input_paths, rules_path=DEFAULT_RULES, reference_date=None, progress=None):
     paths = [Path(path) for path in input_paths]
-    output_dir = Path(output_dir)
     reference = date.today() if reference_date is None else parse_date(reference_date)
     rules = {r["id"]: r for r in select_retention_rules(load_rules(rules_path)) if r.get("id")}
     for key in set.union(*RULE_IDS.values()):
@@ -287,14 +297,18 @@ def run_retention(input_paths, output_dir=DEFAULT_OUTPUT, rules_path=DEFAULT_RUL
         if key != "R01" and rules[key]["date_calculation"]["method"] != "civil_period":
             raise ValueError(f"{key}: civil_period 설정이 필요합니다.")
 
-    sources = read_sources(paths, rules)
+    sources = read_sources(paths, rules, progress)
     holds, blocked_members = check_links(sources)
+    if progress:
+        progress(51, "회원·주문·분쟁 연결 확인")
     audits, member_status, summaries = {}, {}, []
     # 입력 순서와 관계없이 회원을 먼저 판정하고, 주문과 분쟁은 각각의 날짜로 판단합니다.
     for kind in RULE_IDS:
         path, source = sources[kind]
         audit = review_records(kind, path, source, rules, reference, holds, member_status)
         audits[kind] = audit
+        if progress:
+            progress(51 + len(audits) * 10, f"{path.name}  ·  판정 완료")
         if kind == "members":
             member_status = dict(zip(source["회원ID"], audit["판정"]))
             # 연결된 분쟁은 회원 정보와 해당 주문만 보류합니다. 다른 주문에는 전파하지 않습니다.
@@ -307,18 +321,26 @@ def run_retention(input_paths, output_dir=DEFAULT_OUTPUT, rules_path=DEFAULT_RUL
             **{name: int(counts.get(name, 0)) for name in ["파기 검토", "분리보관", "유지", "보류"]},
         })
 
-    summary = pd.DataFrame(summaries)
+    return build_workbooks(sources, audits, pd.DataFrame(summaries))
+
+
+def run_retention(input_paths, output_dir=DEFAULT_OUTPUT, rules_path=DEFAULT_RULES,
+                  reference_date=None):
+    paths = [Path(path) for path in input_paths]
+    output_dir = Path(output_dir)
+    books = analyze_retention(paths, rules_path, reference_date)
     output_dir.mkdir(parents=True, exist_ok=True)
     # 모든 엑셀이 만들어진 뒤에만 기존 결과를 교체합니다.
     with TemporaryDirectory(dir=output_dir) as temp:
         folder = Path(temp)
-        save_results(folder, sources, audits, summary)
+        for name, sheets in books.items():
+            write_workbook(folder / name, sheets)
         protected = {path.resolve() for path in paths} | {Path(rules_path).resolve()}
         if any((output_dir / file.name).resolve() in protected for file in folder.iterdir()):
             raise ValueError("원본 또는 규칙 파일과 결과 경로가 겹칩니다.")
         for file in list(folder.iterdir()):
             file.replace(output_dir / file.name)
-    return summary
+    return books["retention_report.xlsx"]["실행 요약"]
 
 
 def main():

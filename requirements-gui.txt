@@ -1,0 +1,5 @@
+PySide6-Essentials==6.12.1
+pandas==2.2.3
+openpyxl==3.1.5
+pyinstaller==6.22.3
+Faker
