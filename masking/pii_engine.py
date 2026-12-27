@@ -4,6 +4,8 @@ import re
 
 import pandas as pd
 
+from common.constants import IDENTIFIER_COLUMNS
+
 
 # 앞뒤에 숫자가 붙은 긴 번호의 일부를 개인정보로 잘못 잡지 않도록 합니다.
 # 하이픈이 있는 형식과 숫자만 있는 형식을 모두 지원합니다.
@@ -17,8 +19,6 @@ PATTERNS = {
 # 이름과 주소는 자유 문장에서 정확히 찾기 어려워 열 이름으로 구분합니다.
 NAME_COLUMNS = frozenset({"이름", "주문자명", "수령인", "수령인명"})
 ADDRESS_COLUMNS = frozenset({"주소", "배송주소", "배송지주소", "상세주소"})
-# 회원·주문·분쟁·광고의 연결 키와 기록 식별자는 그대로 유지합니다.
-IDENTIFIER_COLUMNS = frozenset({"회원ID", "주문ID", "기록ID"})
 REPORT_COLUMNS = ["컬럼", "개인정보 종류", "탐지 건수"]
 
 

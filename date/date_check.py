@@ -1,4 +1,4 @@
-﻿"""마스킹된 엑셀에서 R01~R05의 날짜 조건에 맞는 검토 후보를 추출합니다.
+"""마스킹된 엑셀에서 R01~R05의 날짜 조건에 맞는 검토 후보를 추출합니다.
 
 input 파일 :
     개인정보 마스킹 후 저장된 엑셀
@@ -31,25 +31,23 @@ from pathlib import Path
 
 import pandas as pd
 
-from date.date_engine import DATE_ISSUE_STATUSES, DEFAULT_RULES, check_dates, load_rules, parse_date
+from common.config import DATE_REPORT, DEFAULT_RULES, MASKED_FILES
+from common.constants import RETENTION_RULE_IDS, Column, Rule, Sheet
+from common.enums import DATE_ISSUE_STATUSES, DateStatus, ReviewStage
+
+from date.date_engine import check_dates, load_rules, parse_date
 
 
-# 공통 엔진에는 업무 ID를 넣지 않습니다. 이번 실행 범위만 여기서 정합니다.
-RETENTION_RULE_IDS = frozenset({"R01", "R02", "R03", "R04", "R05"})
-DEFAULT_INPUTS = [
-    Path("masked_data/masked_members.xlsx"),
-    Path("masked_data/masked_orders.xlsx"),
-    Path("masked_data/masked_disputes.xlsx"),
-    Path("masked_data/masked_ads.xlsx"),
-]
-DEFAULT_OUTPUT = Path("review_data/date_report.xlsx")
+DEFAULT_INPUTS = list(MASKED_FILES.values())
+DEFAULT_OUTPUT = DATE_REPORT
+
 # 날짜 판정은 엔진에 맡기고, 검토할 때 필요한 원본 설명만 실행 모듈에서 붙입니다.
 RECORD_DETAIL_COLUMNS = [
-    "접수일", "불만분쟁유형", "불만분쟁내용", "처리결과", "처리상태",
+    "접수일", "불만분쟁유형", "불만분쟁내용", "처리결과", Column.DISPUTE_STATUS,
     "광고명", "광고유형", "게시시작일", "게시종료일", "광고내용",
 ]
 APPLICATION_COLUMNS = [
-    "원본 파일", "규칙 ID", "규칙", "필요 날짜 열", "적용 상태", "전체 행 수",
+    "원본 파일", Column.RULE_ID, "규칙", "필요 날짜 열", "적용 상태", "전체 행 수",
     "빈 날짜 수", "점검 건수", "검토 후보 수", "확인 필요 수",
 ]
 
@@ -61,11 +59,11 @@ def select_retention_rules(rules: list[dict]) -> list[dict]:
 
 def extract_review_targets(report: pd.DataFrame) -> pd.DataFrame:
     """사전 검토를 포함한 후보를 추출합니다. 파기 여부를 확정하지 않습니다."""
-    if not {"상태", "규칙 ID"}.issubset(report.columns):
+    if not {Column.STATUS, Column.RULE_ID}.issubset(report.columns):
         raise ValueError("보고서에 상태와 규칙 ID 열이 필요합니다.")
-    ids = report["규칙 ID"]
+    ids = report[Column.RULE_ID]
     retention = ids.isin(RETENTION_RULE_IDS) | ids.isna() | ids.eq("")
-    return report.loc[retention & report["상태"].eq("검토 대상")].copy().reset_index(drop=True)
+    return report.loc[retention & report[Column.STATUS].eq(DateStatus.REVIEW.value)].copy().reset_index(drop=True)
 
 
 def add_record_details(source: pd.DataFrame, report: pd.DataFrame) -> pd.DataFrame:
@@ -85,33 +83,37 @@ def describe_retention_stage(report: pd.DataFrame) -> pd.DataFrame:
     result["기간 판단"] = ""
     result["검토 시 확인사항"] = ""
     for index, row in result.iterrows():
-        if row["상태"] not in {"검토 대상", "기간 미도래"}:
+        if row[Column.STATUS] not in {DateStatus.REVIEW.value, DateStatus.NOT_DUE.value}:
             continue
         stage = row["검토 단계"]
-        if row["규칙 ID"] == "R01":
-            labels = {"기준일 전": "처리기한 전", "기준일 당일": "처리기한 당일", "기준일 경과": "처리기한 경과"}
-            result.at[index, "기간 판단"] = labels.get(stage, "검토 시작 전")
+        if row[Column.RULE_ID] == Rule.WITHDRAWAL:
+            labels = {
+                ReviewStage.BEFORE.value: "처리기한 전",
+                ReviewStage.DUE.value: "처리기한 당일",
+                ReviewStage.OVERDUE.value: "처리기한 경과",
+            }
+            result.at[index, "기간 판단"] = labels.get(stage, ReviewStage.NOT_STARTED.value)
             note = "탈퇴 시점부터 보관 예외와 처리 여부 확인. 5일을 기다리는 보유기간으로 해석하지 않음."
-        elif row["규칙 ID"] in RETENTION_RULE_IDS:
+        elif row[Column.RULE_ID] in RETENTION_RULE_IDS:
             if row["기간 만료일"]:
                 if row["기간 충족 여부"] == "Y":
                     judgment = "보존기간 충족"
-                elif stage == "기준일 당일":
+                elif stage == ReviewStage.DUE.value:
                     judgment = "보존기간 만료일 (종료 전)"
                 else:
                     judgment = "보존기간 충족 전"
             else:
                 judgment = "기준일 도달 (기간 계산 방식 확인 필요)"
-                if stage in {"검토 시작 전", "기준일 전"}:
-                    judgment = "기준일 전"
+                if stage in {ReviewStage.NOT_STARTED.value, ReviewStage.BEFORE.value}:
+                    judgment = ReviewStage.BEFORE.value
             result.at[index, "기간 판단"] = judgment
             note = "사전 검토와 실제 파기 구분. 보존기간 충족 및 별도 보관 사유 확인 후 처리 판단."
         else:
             result.at[index, "기간 판단"] = stage
             note = "기존 규칙의 조치와 보관 예외 확인."
-        if row["상태"] == "검토 대상":
+        if row[Column.STATUS] == DateStatus.REVIEW.value:
             result.at[index, "검토 시 확인사항"] = note + " 완료 이력 별도 확인 필요."
-            if row["규칙 ID"] == "R04":
+            if row[Column.RULE_ID] == Rule.DISPUTE:
                 result.at[index, "검토 시 확인사항"] += " 분쟁 처리완료는 개인정보 검토 완료를 뜻하지 않음."
     return result
 
@@ -126,16 +128,16 @@ def rule_application(source: pd.DataFrame, rules: list[dict], report: pd.DataFra
         if available:
             text = source[column].fillna("").astype(str)
             empty_count = int(text.str.strip().eq("").sum())
-            found = report.loc[(report["규칙 ID"] == rule.get("id", "")) & (report["규칙"] == rule["name"])]
+            found = report.loc[(report[Column.RULE_ID] == rule.get("id", "")) & (report["규칙"] == rule["name"])]
         else:
             empty_count = ""
             found = report.iloc[:0]
         rows.append({
-            "원본 파일": source_name, "규칙 ID": rule.get("id", ""), "규칙": rule["name"],
+            "원본 파일": source_name, Column.RULE_ID: rule.get("id", ""), "규칙": rule["name"],
             "필요 날짜 열": column, "적용 상태": "적용" if available else "날짜 열 없음",
             "전체 행 수": len(source), "빈 날짜 수": empty_count, "점검 건수": len(found),
-            "검토 후보 수": int(found["상태"].eq("검토 대상").sum()),
-            "확인 필요 수": int(found["상태"].isin(DATE_ISSUE_STATUSES).sum()),
+            "검토 후보 수": int(found[Column.STATUS].eq(DateStatus.REVIEW.value).sum()),
+            "확인 필요 수": int(found[Column.STATUS].isin(DATE_ISSUE_STATUSES).sum()),
         })
     return rows
 
@@ -195,14 +197,14 @@ def run_date_check(input_path, output_path=DEFAULT_OUTPUT, rules_path=DEFAULT_RU
         reports.append(report)
     report = pd.concat(reports, ignore_index=True)
     targets = extract_review_targets(report)
-    issues = report.loc[report["상태"].isin(DATE_ISSUE_STATUSES)].copy()
+    issues = report.loc[report[Column.STATUS].isin(DATE_ISSUE_STATUSES)].copy()
     application = pd.DataFrame(applications, columns=APPLICATION_COLUMNS)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     with pd.ExcelWriter(output_path, engine="openpyxl") as writer:
-        targets.to_excel(writer, sheet_name="검토 대상", index=False)
-        issues.to_excel(writer, sheet_name="확인 필요", index=False)
-        report.to_excel(writer, sheet_name="전체 점검 결과", index=False)
-        application.to_excel(writer, sheet_name="규칙 적용 현황", index=False)
+        targets.to_excel(writer, sheet_name=Sheet.REVIEW, index=False)
+        issues.to_excel(writer, sheet_name=Sheet.ISSUES, index=False)
+        report.to_excel(writer, sheet_name=Sheet.ALL, index=False)
+        application.to_excel(writer, sheet_name=Sheet.APPLICATION, index=False)
         format_workbook(writer)
     return report, targets
 
@@ -218,7 +220,7 @@ def main():
         report, targets = run_date_check(args.input, args.output, args.rules, args.date)
     except (ValueError, OSError) as error:
         parser.error(str(error))
-    issues = int(report["상태"].isin(DATE_ISSUE_STATUSES).sum())
+    issues = int(report[Column.STATUS].isin(DATE_ISSUE_STATUSES).sum())
     print(f"점검 {len(report)}건 / 검토 후보 {len(targets)}건 / 확인 필요 {issues}건 → {args.output}")
     print("검토 후보 수는 사람 수가 아닌 기록·규칙 조합 수입니다. 완료 이력과 보관 예외는 별도 확인하세요.")
 

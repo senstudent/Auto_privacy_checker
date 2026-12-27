@@ -45,14 +45,14 @@ from pathlib import Path
 
 import pandas as pd
 
+from common.config import MASKED_DATA_DIR, RAW_FILES
+from common.constants import Sheet
+
 from masking.pii_engine import mask_personal_data
 
 
-DEFAULT_INPUTS = [
-    Path("fake_members.xlsx"), Path("fake_orders.xlsx"),
-    Path("fake_disputes.xlsx"), Path("fake_ads.xlsx"),
-]
-DEFAULT_OUTPUT = Path("masked_data")
+DEFAULT_INPUTS = list(RAW_FILES.values())
+DEFAULT_OUTPUT = MASKED_DATA_DIR
 SUMMARY_COLUMNS = ["원본 파일", "결과 파일", "행 수", "탐지 항목 수", "종류별 탐지 건수 합계"]
 
 
@@ -112,11 +112,11 @@ def run_masking(input_paths: list[str | Path], output_dir: str | Path = DEFAULT_
 
     output_dir.mkdir(parents=True, exist_ok=True)
     for masked, destination in results:
-        masked.to_excel(destination, sheet_name="마스킹 결과", index=False)
+        masked.to_excel(destination, sheet_name=Sheet.MASKED, index=False)
     summary = pd.DataFrame(summaries, columns=SUMMARY_COLUMNS)
     with pd.ExcelWriter(output_dir / "detect_report.xlsx", engine="openpyxl") as writer:
-        summary.to_excel(writer, sheet_name="파일별 요약", index=False)
-        pd.concat(reports, ignore_index=True).to_excel(writer, sheet_name="열별 탐지 결과", index=False)
+        summary.to_excel(writer, sheet_name=Sheet.FILES, index=False)
+        pd.concat(reports, ignore_index=True).to_excel(writer, sheet_name=Sheet.DETECTIONS, index=False)
     return summary
 
 

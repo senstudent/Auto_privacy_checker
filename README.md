@@ -37,8 +37,7 @@ python -m masking.detect_mask --input test_data/fake_members.xlsx test_data/fake
 python -m date.date_check --date 2026-12-17
 ```
 
-`masking.detect_mask`는 `--input`을 생략하면 현재 작업 폴더에서 `fake_*.xlsx` 네 파일을 찾습니다.
-1단계의 기본 출력 폴더는 `test_data/`이므로 위 명령처럼 경로를 지정합니다.
+`masking.detect_mask`는 `--input`을 생략하면 1단계에서 생성한 `test_data/`의 원본 네 파일을 읽습니다.
 
 ### 3. 파기 검토 사본과 분리보관 파일 생성
 
@@ -56,6 +55,7 @@ python -m connect.process_retention_targets --date 2026-12-17
 
 | 폴더 | 역할 |
 | --- | --- |
+| [common/](common/) | 모듈이 공유하는 판정 상태, 사유, 규칙 ID, 열·시트 이름과 기본 경로 |
 | [fake_directory/](fake_directory/make_fake_db.py) | `make_fake_db.py`에서 서로 연결된 가짜 원본 생성 |
 | [masking/](masking/) | `pii_engine.py`에서 탐지·마스킹, `detect_mask.py`에서 엑셀 입출력 |
 | [date/](date/) | `date_engine.py`에서 날짜 계산, `date_check.py`에서 보유기간 검토 목록 작성 |
@@ -67,6 +67,18 @@ python -m connect.process_retention_targets --date 2026-12-17
 | `review_data/` | 날짜 기준 검토 보고서 `date_report.xlsx` |
 | `retention_data/` | 잔여 사본 네 파일, 분리보관 파일, 판정 보고서와 관리대장 초안 |
 | `outputs/` | 보조 자료용 폴더. 현재 명령의 기본 출력 경로로 사용하지 않음 |
+
+### 공통 값 변경 위치
+
+| 파일 | 관리하는 값 |
+| --- | --- |
+| [enums.py](common/enums.py) | 보유기간 판정, 날짜 상태, 검토 단계, 주문·분쟁 상태와 일치 여부. 엑셀에는 `RetentionStatus.HOLD.value`처럼 한글 값을 사용 |
+| [messages.py](common/messages.py) | 판정 사유 및 보고서에 표시할 보관 예외 문구 |
+| [constants.py](common/constants.py) | 규칙 ID, 파일 종류, 연결 키, 공통 열과 시트 이름 |
+| [config.py](common/config.py) | 프로젝트 루트 기준의 기본 입력·출력 및 JSON 경로 |
+
+기본 경로는 프로젝트 폴더 기준이며, 명령행에서 직접 지정한 상대 경로는 실행 위치 기준입니다.
+보유기간과 검토 시작일 등 업무 기준은 기존 JSON에서 관리합니다.
 
 ## 실행 옵션
 

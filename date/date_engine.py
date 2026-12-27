@@ -1,4 +1,4 @@
-﻿"""규칙의 날짜를 계산하고 점검합니다. 업무별 대상 선택과 파일 저장은 담당하지 않습니다."""
+"""규칙의 날짜를 계산하고 점검합니다. 업무별 대상 선택과 파일 저장은 담당하지 않습니다."""
 
 import calendar
 from copy import deepcopy
@@ -9,16 +9,18 @@ import warnings
 
 import pandas as pd
 
+from common.config import DEFAULT_RULES
+from common.constants import Column
+from common.enums import DATE_ISSUE_STATUSES, DateStatus, ReviewStage
 
-DEFAULT_RULES = Path(__file__).resolve().parent.parent / "json" / "rules_application.json"
+
 REPORT_COLUMNS = [
-    "행 위치", "엑셀 행", "회원ID", "주문ID", "기록ID", "이벤트ID",
-    "규칙 ID", "규칙", "날짜 컬럼", "기준 날짜", "검사 기준일", "주기",
+    "행 위치", "엑셀 행", Column.MEMBER_ID, Column.ORDER_ID, Column.RECORD_ID, Column.EVENT_ID,
+    Column.RULE_ID, "규칙", "날짜 컬럼", "기준 날짜", "검사 기준일", "주기",
     "기간 계산 기준", "기산일", "기간 만료일", "기간 충족일", "기간 충족 여부",
     "검토 시작일", "처리 기준일", "재점검일", "기준일까지 남은 일수",
-    "경과 일수", "상태", "검토 단계", "재점검 대상", "조치", "근거", "비고",
+    "경과 일수", Column.STATUS, "검토 단계", "재점검 대상", "조치", "근거", "비고",
 ]
-DATE_ISSUE_STATUSES = frozenset({"미래 날짜", "날짜 형식 오류", "날짜 계산 오류"})
 
 
 def validate_period(period: dict, label: str) -> None:
@@ -208,12 +210,12 @@ def calculate_rule_dates(base: date, rule: dict, cycle: int = 1) -> dict:
 
 def review_stage(reference: date, dates: dict) -> str:
     if reference < dates["검토 시작일"]:
-        return "검토 시작 전"
+        return ReviewStage.NOT_STARTED.value
     if reference < dates["처리 기준일"]:
-        return "기준일 전"
+        return ReviewStage.BEFORE.value
     if reference == dates["처리 기준일"]:
-        return "기준일 당일"
-    return "기준일 경과"
+        return ReviewStage.DUE.value
+    return ReviewStage.OVERDUE.value
 
 
 def check_dates(df: pd.DataFrame, rules: list[dict], reference_date: str | date | None = None,
@@ -246,7 +248,7 @@ def check_dates(df: pd.DataFrame, rules: list[dict], reference_date: str | date 
             row = dict.fromkeys(REPORT_COLUMNS, "")
             row.update({
                 "행 위치": position, "엑셀 행": position + 2,
-                "규칙 ID": rule.get("id", ""), "규칙": rule["name"], "날짜 컬럼": column,
+                Column.RULE_ID: rule.get("id", ""), "규칙": rule["name"], "날짜 컬럼": column,
                 "기준 날짜": str(value), "검사 기준일": reference.isoformat(), "주기": rule_cycle,
                 "재점검 대상": "N", "근거": rule.get("law", ""), "비고": rule.get("note", ""),
             })
@@ -255,24 +257,24 @@ def check_dates(df: pd.DataFrame, rules: list[dict], reference_date: str | date 
             if setting["method"] == "civil_period":
                 start_policy = "초일 산입" if setting["include_start_day"] else "초일 불산입"
                 row["기간 계산 기준"] = f"{start_policy} / 만료일 종료 후 충족 / 휴일 연장 미적용"
-            for key in ("회원ID", "주문ID", "기록ID", "이벤트ID"):
+            for key in (Column.MEMBER_ID, Column.ORDER_ID, Column.RECORD_ID, Column.EVENT_ID):
                 row[key] = source.get(key, "")
             try:
                 base = parse_date(value)
             except (ValueError, TypeError, OverflowError):
-                row["상태"] = "날짜 형식 오류"
+                row[Column.STATUS] = DateStatus.INVALID.value
                 rows.append(row)
                 continue
             row["기준 날짜"] = base.isoformat()
             row["경과 일수"] = (reference - base).days
             if base > reference:
-                row["상태"] = "미래 날짜"
+                row[Column.STATUS] = DateStatus.FUTURE.value
                 rows.append(row)
                 continue
             try:
                 dates = calculate_rule_dates(base, rule, rule_cycle)
             except (ValueError, TypeError, OverflowError) as error:
-                row["상태"] = "날짜 계산 오류"
+                row[Column.STATUS] = DateStatus.CALCULATION_ERROR.value
                 row["비고"] = f"{row['비고']} / 계산 오류: {error}"
                 rows.append(row)
                 continue
@@ -283,11 +285,11 @@ def check_dates(df: pd.DataFrame, rules: list[dict], reference_date: str | date 
             row["기준일까지 남은 일수"] = (dates["처리 기준일"] - reference).days
             row["검토 단계"] = review_stage(reference, dates)
             if reference >= dates["검토 시작일"]:
-                row["상태"] = "검토 대상"
+                row[Column.STATUS] = DateStatus.REVIEW.value
                 row["조치"] = rule["action"]
                 if dates["재점검일"] is not None and reference >= dates["재점검일"]:
                     row["재점검 대상"] = "Y"
             else:
-                row["상태"] = "기간 미도래"
+                row[Column.STATUS] = DateStatus.NOT_DUE.value
             rows.append(row)
     return pd.DataFrame(rows, columns=REPORT_COLUMNS)
