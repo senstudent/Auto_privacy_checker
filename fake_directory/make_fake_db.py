@@ -244,6 +244,51 @@ def make_disputes(reference: date, members: pd.DataFrame, orders: pd.DataFrame,
     return pd.DataFrame(rows, columns=DISPUTE_COLUMNS)
 
 
+def add_order_details(orders: pd.DataFrame, members: pd.DataFrame,
+                      disputes: pd.DataFrame, seed: int) -> pd.DataFrame:
+    """주문에 배송·결제 정보와 보관예외 칼럼을 추가합니다. 기존 칼럼은 바꾸지 않습니다."""
+    fake = Faker("ko_KR")
+    fake.seed_instance(seed + 1)
+    rng = random.Random(seed + 1)
+    member_lookup = members.set_index("회원ID").to_dict("index")
+    rows = []
+    for order in orders.to_dict("records"):
+        member = member_lookup[order["회원ID"]]
+        order["수령인"] = member["이름"]
+        order["수령인연락처"] = member["전화번호"]
+        order["배송주소"] = member["주소"]
+        # 열 건 중 세 건은 선물처럼 다른 사람이 받는 주문입니다.
+        if rng.random() < 0.3:
+            order["수령인"] = fake.name()
+            order["수령인연락처"] = fake.phone_number()
+            order["배송주소"] = fake.address()
+        order["카드번호일부"] = ""
+        if order["결제일"]:
+            order["카드번호일부"] = f"{rng.randint(1000, 9999)}-****-****-{rng.randint(1000, 9999)}"
+        order["배송메모"] = rng.choice([
+            "", "문 앞에 놓아 주세요", f"공동현관 비밀번호 {rng.randint(1000, 9999)}",
+            f"부재 시 {fake.phone_number()}로 연락",
+        ])
+        order["보관예외사유"] = ""
+        order["분쟁진행여부"] = "N"
+        rows.append(order)
+    result = pd.DataFrame(rows)
+
+    # 처리중인 분쟁이 있는 주문은 Y로 맞춥니다.
+    open_orders = disputes.loc[disputes["처리상태"].eq("처리중"), "주문ID"]
+    result.loc[result["주문ID"].isin(open_orders), "분쟁진행여부"] = "Y"
+
+    # 보류 시험용: 분쟁 기록이 없는 가장 오래된 결제 주문 다섯 건에 표시합니다.
+    paid = result["결제일"].ne("")
+    no_dispute = ~result["주문ID"].isin(disputes["주문ID"])
+    oldest = result[paid & no_dispute].sort_values("주문일").index[:5]
+    reasons = ["소송 진행 중", "수사기관 자료 요청", "환불 정산 미완료"]
+    for index, reason in zip(oldest[:3], reasons):
+        result.loc[index, "보관예외사유"] = reason
+    result.loc[oldest[3:], "분쟁진행여부"] = "Y"
+    return result
+
+
 def make_ads(reference: date, count: int, rng: random.Random, rule: dict) -> pd.DataFrame:
     """회원과 독립된 광고 이력을 만듭니다. 이 테스트에서는 게시종료일을 광고일로 씁니다."""
     ended_dates = boundary_dates(reference, rule)
@@ -291,6 +336,7 @@ def build_fake_db(reference: date, count: int = NUM_MEMBERS, seed: int = 42,
     orders = make_orders(reference, members, rng, rules)
     disputes = make_disputes(reference, members, orders, dispute_count, rng, rules["R04"])
     ads = make_ads(reference, ad_count, rng, rules["R05"])
+    orders = add_order_details(orders, members, disputes, seed)
     return members, orders, disputes, ads
 
 
