@@ -8,6 +8,7 @@ input 파일 :
 
     주문 정보 원본 엑셀
         test_data/fake_orders.xlsx : 주문ID, 회원ID, 주문일, 결제일, 공급완료일, 주문상태, 주문금액
+            추가 열 : 수령인, 수령인연락처, 배송주소, 카드번호일부, 배송메모, 보관예외사유, 분쟁진행여부
 
     불만 분쟁 원본 엑셀
         test_data/fake_disputes.xlsx : 기록ID, 회원ID, 주문ID, 접수일, 불만분쟁유형, 불만분쟁내용, 처리결과, 처리상태, 처리일
@@ -27,7 +28,7 @@ input 파일 :
     유지 : 탈퇴하지 않은 회원 정보 및 보유기간이 남아 있는 일반 기록 등
 
     보류 : 날짜 오류, 필수 날짜 누락, 회원ID 또는 주문ID 연결 오류, 보관 예외 사유,
-           진행 중인 분쟁, 동일 기록의 일부 보유기간만 충족된 경우 등
+           진행 중인 분쟁, 분쟁진행여부 입력 오류 또는 분쟁 기록과 불일치, 일부 보유기간만 충족된 경우 등
 
 
 output 파일 :
@@ -36,7 +37,7 @@ output 파일 :
 
         retention_data/remaining_members.xlsx : 회원ID, 이름, 주민등록번호, 전화번호, 이메일, 주소, 가입일, 탈퇴일, 광고수신동의, 수신동의일, 메모
 
-        retention_data/remaining_orders.xlsx : 주문ID, 회원ID, 주문일, 결제일, 공급완료일, 주문상태, 주문금액
+        retention_data/remaining_orders.xlsx : 배송·결제·보관예외 정보를 포함한 주문 원본의 모든 열
 
         retention_data/remaining_disputes.xlsx : 기록ID, 회원ID, 주문ID, 접수일, 불만분쟁유형, 불만분쟁내용, 처리결과, 처리상태, 처리일
 
@@ -61,6 +62,7 @@ output 파일 :
             대상 판정 시트 : 각 입력 파일의 행별 판정 결과와 판정 사유를 보여 줍니다.
                 원본 파일, 원본 엑셀 행, 회원ID, 주문ID, 기록ID, 검사 기준일, 판정, 판정 사유,
                 적용 규칙, 근거, 기간 만료일, 결과 파일, 결과 엑셀 행
+                주문 추가 항목 : 주문상태, 보관예외사유, 분쟁진행여부, 분쟁 기록 일치 여부
 
             파기 관리대장 초안 시트 : 파기 검토 대상으로 판정된 기록의 처리 내역을 보여 줍니다.
                 원본 파일, 원본 엑셀 행, 회원ID, 주문ID, 기록ID, 검사 기준일, 판정, 판정 사유,
@@ -90,6 +92,8 @@ RULE_IDS = {
 KEYS = {"members": "회원ID", "orders": "주문ID", "disputes": "기록ID", "ads": "기록ID"}
 TRANSACTION_TYPES = {"orders", "disputes"}
 OPEN_STATUSES = {"처리중", "접수", "진행중"}
+KNOWN_REASONS = {"소송 진행 중", "수사기관 자료 요청", "환불 정산 미완료"}
+ORDER_DETAILS = ["주문상태", "보관예외사유", "분쟁진행여부", "분쟁 기록 일치 여부"]
 AUDIT_COLUMNS = [
     "원본 파일", "원본 엑셀 행", "회원ID", "주문ID", "기록ID", "검사 기준일",
     "판정", "판정 사유", "적용 규칙", "근거", "기간 만료일", "결과 파일", "결과 엑셀 행",
@@ -126,12 +130,34 @@ def read_sources(paths, rules):
     return sources
 
 
-def hold_reason(row):
-    if str(row.get("보관예외사유", "")).strip():
-        return "보관예외사유가 기재된 기록"
-    if str(row.get("분쟁진행여부", "")).strip().upper() == "Y":
-        return "진행 중인 분쟁이 표시된 기록"
-    return ""
+def exception_reason(row):
+    """자유 입력에 포함될 수 있는 연락처 등은 판정 보고서에 옮기지 않습니다."""
+    reason = row.get("보관예외사유", "").strip()
+    if reason and reason not in KNOWN_REASONS:
+        return "기타 보관 예외 (원본 확인 필요)"
+    return reason
+
+
+def check_dispute(row, statuses):
+    """주문 한 건에 분쟁이 여러 건이면 한 건이라도 진행 중인지 확인합니다."""
+    if "분쟁진행여부" not in row:
+        return "비교 불가 (열 없음)", ""
+    flag = row["분쟁진행여부"].strip().upper()
+    if not flag:
+        return "입력 누락", "분쟁진행여부 누락"
+    if flag not in {"Y", "N"}:
+        return "입력 오류", "분쟁진행여부 입력 오류 (Y/N 확인)"
+    if statuses & OPEN_STATUSES:
+        if flag == "N":
+            return "불일치", "주문은 N이나 진행 중인 분쟁이 있음"
+        return "일치", "진행 중인 분쟁"
+    if statuses - {"처리완료"}:
+        return "확인 필요", "분쟁 처리상태 확인 필요"
+    if flag == "Y":
+        if not statuses:
+            return "연결 기록 없음", "주문은 Y이나 연결된 분쟁 기록 없음"
+        return "불일치", "주문은 Y이나 연결된 분쟁이 모두 처리완료"
+    return ("일치" if statuses else "해당 없음"), ""
 
 
 def check_links(sources):
@@ -144,7 +170,10 @@ def check_links(sources):
     owners = dict(zip(orders["주문ID"], orders["회원ID"]))
     holds = {}
     blocked_orders = set()
+    invalid_orders = set()
     blocked_members = set()
+    dispute_states = {}
+    order_checks = {}
 
     for kind, (_, frame) in sources.items():
         key = KEYS[kind]
@@ -152,9 +181,11 @@ def check_links(sources):
         for i in frame.index[invalid]:
             holds[kind, i] = f"{key} 누락 또는 중복"
         for i, row in frame.iterrows():
-            reason = hold_reason(row)
+            reason = exception_reason(row)
+            if kind != "orders" and row.get("분쟁진행여부", "").strip().upper() == "Y":
+                reason = reason or "진행 중인 분쟁이 표시된 기록"
             if reason:
-                holds[kind, i] = reason
+                holds.setdefault((kind, i), reason)
             if kind in TRANSACTION_TYPES:
                 member = row["회원ID"]
                 if not member.strip() or member_counts.get(member, 0) != 1:
@@ -164,20 +195,32 @@ def check_links(sources):
         order, member = row["주문ID"], row["회원ID"]
         if not order.strip() or order_counts.get(order, 0) != 1 or owners.get(order) != member:
             holds["disputes", i] = "주문ID 또는 주문의 회원ID 불일치"
-        elif row["처리상태"].strip() in OPEN_STATUSES:
-            holds["disputes", i] = "진행 중인 분쟁"
-        elif not row["처리상태"].strip():
-            holds["disputes", i] = "분쟁 처리상태 누락"
+            invalid_orders.add(order)
+        else:
+            status = row["처리상태"].strip()
+            dispute_states.setdefault(order, set()).add(status)
+            if status in OPEN_STATUSES:
+                holds["disputes", i] = "진행 중인 분쟁"
+            elif status != "처리완료":
+                holds["disputes", i] = "분쟁 처리상태 오류" if status else "분쟁 처리상태 누락"
         if ("disputes", i) in holds:
             blocked_orders.add(order)
             blocked_members.update([member, owners.get(order)])
 
     for i, row in orders.iterrows():
-        if row["주문ID"] in blocked_orders:
-            holds.setdefault(("orders", i), "연결된 분쟁 확인 필요")
+        order = row["주문ID"]
+        check, reason = check_dispute(row, dispute_states.get(order, set()))
+        if order in invalid_orders or not order.strip() or order_counts[order] != 1:
+            check, reason = "연결 오류", "주문·분쟁 연결 확인 필요"
+        elif order in blocked_orders and not reason:
+            check, reason = "확인 필요", "연결된 분쟁 확인 필요"
+        order_checks[i] = check
+        if reason:
+            previous = holds.get(("orders", i))
+            holds["orders", i] = f"{previous} / {reason}" if previous else reason
         if ("orders", i) in holds:
             blocked_members.add(row["회원ID"])
-    return holds, blocked_members
+    return holds, blocked_members, order_checks
 
 
 def decide_record(kind, row, findings, member_status, reason):
@@ -264,7 +307,7 @@ def save_results(folder, sources, audits, summary):
     ledger["결과 파일"] = ledger["원본 파일"].map({
         str(path): f"remaining_{kind}.xlsx" for kind, (path, _) in sources.items()
     })
-    ledger.drop(columns="결과 엑셀 행", inplace=True)
+    ledger.drop(columns=["결과 엑셀 행", *ORDER_DETAILS], inplace=True)
     ledger["원본 처리 상태"] = "원본 미처리"
     ledger["실제 파기 완료일"] = ""
     ledger["확인자"] = ""
@@ -288,13 +331,22 @@ def run_retention(input_paths, output_dir=DEFAULT_OUTPUT, rules_path=DEFAULT_RUL
             raise ValueError(f"{key}: civil_period 설정이 필요합니다.")
 
     sources = read_sources(paths, rules)
-    holds, blocked_members = check_links(sources)
+    holds, blocked_members, order_checks = check_links(sources)
     audits, member_status, summaries = {}, {}, []
     # 입력 순서와 관계없이 회원을 먼저 판정하고, 주문과 분쟁은 각각의 날짜로 판단합니다.
     for kind in RULE_IDS:
         path, source = sources[kind]
         audit = review_records(kind, path, source, rules, reference, holds, member_status)
         audits[kind] = audit
+        if kind == "orders":
+            audit["주문상태"] = source.get("주문상태", "")
+            audit["보관예외사유"] = [exception_reason(row) for _, row in source.iterrows()]
+            if "분쟁진행여부" in source:
+                flags = source["분쟁진행여부"].str.strip().str.upper()
+                audit["분쟁진행여부"] = flags.where(flags.isin(["Y", "N", ""]), "입력 오류")
+            else:
+                audit["분쟁진행여부"] = ""
+            audit["분쟁 기록 일치 여부"] = audit.index.map(order_checks)
         if kind == "members":
             member_status = dict(zip(source["회원ID"], audit["판정"]))
             # 연결된 분쟁은 회원 정보와 해당 주문만 보류합니다. 다른 주문에는 전파하지 않습니다.
