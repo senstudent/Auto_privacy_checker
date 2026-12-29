@@ -14,3 +14,6 @@ RETENTION_DATA_DIR = BASE_DIR / "retention_data"
 RAW_FILES = {kind: TEST_DATA_DIR / f"fake_{kind}.xlsx" for kind in RULE_IDS}
 MASKED_FILES = {kind: MASKED_DATA_DIR / f"masked_{kind}.xlsx" for kind in RULE_IDS}
 DATE_REPORT = REVIEW_DATA_DIR / "date_report.xlsx"
+DETECT_REPORT = MASKED_DATA_DIR / "detect_report.xlsx"
+RETENTION_REPORT = RETENTION_DATA_DIR / "retention_report.xlsx"
+INTEGRATED_REPORT = BASE_DIR / "report_data" / "integrated_report.xlsx"

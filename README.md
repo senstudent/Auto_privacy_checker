@@ -1,12 +1,13 @@
 # Auto Privacy Checker
 
 회원·주문·불만 분쟁·광고 엑셀에서 개인정보를 마스킹하고 보유기간을 점검하는 Python 프로젝트입니다.
-같은 원본으로 두 가지 결과를 만들 수 있습니다.
+같은 원본으로 날짜 점검과 파기 판정을 실행한 뒤 결과를 통합할 수 있습니다.
 
 | 목적 | 입력 → 실행 순서 | 먼저 확인할 파일 |
 | --- | --- | --- |
 | 검토를 시작할 날짜가 된 기록 찾기 | 원본 → 마스킹 → 날짜 점검 | `review_data/date_report.xlsx` |
 | 원본에서 어떤 행을 제외하거나 분리할지 확인하기 | 원본 → 회원·주문·분쟁 연결 및 판정 | `retention_data/retention_report.xlsx` |
+| 전체 점검 결과와 후속 조치 확인하기 | 탐지·날짜·파기 보고서 → 통합 | `report_data/integrated_report.xlsx` |
 
 날짜 보고서는 **규칙별** 후보를 보여 주고, 처리 보고서는 **원본 행별** 판정을 보여 줍니다.
 예를 들어 주문 한 건이 주문일과 결제일 기준을 모두 충족하면 날짜 보고서에는 두 건, 처리 보고서에는 한 건으로 집계됩니다.
@@ -49,7 +50,30 @@ python -m connect.process_retention_targets --date 2026-12-17
 
 예시의 `--date`는 재현을 위한 기준일입니다. 생략하면 실행하는 컴퓨터의 오늘 날짜를 사용합니다.
 생성과 점검에 같은 기준일을 지정하면 만료일 전후 사례를 비교하기 쉽습니다.
-각 실행 모듈은 엑셀의 첫 번째 시트를 읽고, 같은 경로에 다시 실행하면 이전 결과를 교체합니다.
+원본과 마스킹 사본은 첫 번째 시트를 읽습니다. 같은 경로에 다시 실행하면 이전 결과를 교체합니다.
+
+### 4. 통합 점검 보고서 생성
+
+2단계와 3단계를 같은 원본과 검사 기준일로 실행한 뒤 아래 명령을 사용합니다.
+
+```powershell
+python -m report.integrated_report
+```
+
+기본 입력은 `masked_data/detect_report.xlsx`, `review_data/date_report.xlsx`,
+`retention_data/retention_report.xlsx`, `json/rules_application.json`입니다.
+다른 경로를 쓸 때는 각각 `--detect`, `--dates`, `--retention`, `--rules`를 지정합니다.
+`--output`으로 출력 파일을 지정할 수 있습니다.
+
+‘01_점검결과 총괄’의 파일별 판정표와 주요 확인 사항을 확인한 뒤 하단의 붙임 링크로 이동합니다.
+‘06_검토 및 조치관리’의 I열에서 적용 규칙을 누르면 ‘07_점검기준 및 관련 근거’로 이동합니다.
+첫 장의 작성자·검토자·의견과 06번 시트의 D~H열은 수기 입력용입니다. 작성한 사본은 별도 이름으로 보관하세요.
+같은 출력 경로로 재실행하면 수기 입력도 교체됩니다. 날짜 검토 후보는 원본 행과 규칙의 조합으로 세고,
+판정은 원본 행별로 한 번만 셉니다. 검토 및 조치관리 시트는 보류와 날짜 이상을 합쳐 중복을 제거합니다.
+수신동의는 제외합니다. 보고서에는 회원·주문·기록 ID가 포함되므로 공유 범위를 확인하세요.
+
+탐지 보고서에는 검사 기준일과 공통 실행 ID가 없습니다. 파일 이름과 행 수가 같아도
+원본 내용이 바뀌었다면 2단계부터 다시 실행하세요. 상세 설명은 [통합 점검 리포트](docs/integrated_report.md)를 참고하세요.
 
 ## 폴더와 실행 파일
 
@@ -60,6 +84,8 @@ python -m connect.process_retention_targets --date 2026-12-17
 | [masking/](masking/) | `pii_engine.py`에서 탐지·마스킹, `detect_mask.py`에서 엑셀 입출력 |
 | [date/](date/) | `date_engine.py`에서 날짜 계산, `date_check.py`에서 보유기간 검토 목록 작성 |
 | [connect/](connect/process_retention_targets.py) | `process_retention_targets.py`에서 원본 기록 연결, 행별 판정 및 사본 생성 |
+| [report/](report/) | `report_summary.py`에서 집계, `excel_style.py`에서 화면 구성, `integrated_report.py`에서 파일 입출력 |
+| `report_data/` | 7개 시트의 통합 점검 보고서 `integrated_report.xlsx` |
 | [json/](json/) | 날짜 설정 [rules_application.json](json/rules_application.json), 기본 기간 [rules.json](json/rules.json) |
 | [scanning/](scanning/folder_scanner.py) | `folder_scanner.py`에서 확장자별 경로 검색 |
 | `test_data/` | 가짜 원본 네 파일 |

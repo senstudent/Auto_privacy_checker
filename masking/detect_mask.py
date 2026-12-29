@@ -23,7 +23,7 @@ output 파일 :
         masked_data/masked_members.xlsx : 회원ID, 이름, 이메일, 전화번호, 주소, 주민등록번호
 
     주문 정보 마스킹 후 저장된 엑셀
-        masked_data/masked_orders.xlsx : 회원ID, 주문ID, 주문일, 배송완료일, 취소일, 반품일
+        masked_data/masked_orders.xlsx : 회원ID, 주문ID, 주문일, 배송완료일, 취소일, 반품일 
 
     불만분쟁 마스킹 후 저장된 엑셀    
         masked_data/masked_disputes.xlsx : 회원ID, 주문ID, 기록ID, 접수일, 불만분쟁유형, 불만분쟁내용, 처리결과, 처리상태
